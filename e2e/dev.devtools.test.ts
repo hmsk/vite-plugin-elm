@@ -126,13 +126,12 @@ describe('report of compile errors', () => {
     expect(errors).toHaveLength(1)
     expect(errors[0].targets).toEqual(['src/Application.elm'])
     expect(errors[0].message).toMatch(/^-- TYPE MISMATCH -+ src\/Application\.elm\n/)
+    // With Elm 0.19.2 as well, whose report counts lines from 0
     expect(errors[0].report).toMatchObject({
       type: 'compile-errors',
-      errors: [{ name: 'Application', problems: [{ title: 'TYPE MISMATCH' }] }],
+      errors: [{ name: 'Application', problems: [{ title: 'TYPE MISMATCH', region: { start: { line } } }] }],
     })
-    // Elm 0.19.2 counts lines and columns from 0 in its report, unlike 0.19.1 and 0.19.3
-    const { region } = errors[0].report.errors[0].problems[0]
-    expect([line - 1, line]).toContain(region.start.line)
+    expect(await example.page.locator('vite-error-overlay .file').textContent()).toContain(`Application.elm:${line}:`)
 
     await example.amend('src/Application.elm', broken, fine)
     await example.page.locator('vite-error-overlay').waitFor({ state: 'detached' })

@@ -74,6 +74,19 @@ describe('toCompileError', () => {
     expect(error.message).toMatch(/^-- NO MAIN -+\n\nNo main\.$/)
   })
 
+  it('counts the regions of Elm 0.19.2 from 1, as its messages and other versions do', () => {
+    const error = toCompileError(compileErrors, cwd, false, '0.19.2') as ElmCompileError
+
+    expect(error.loc).toEqual({ file: path.join(cwd, 'src', 'Bad.elm'), line: 7, column: 21 })
+    expect(error.report).toMatchObject({
+      errors: [{ problems: [{ region: { start: { line: 7, column: 21 }, end: { line: 7, column: 24 } } }] }],
+    })
+  })
+
+  it('leaves the regions of other versions as they are', () => {
+    expect(toCompileError(compileErrors, cwd, false, '0.19.3')).toMatchObject({ loc: { line: 6, column: 20 } })
+  })
+
   it('falls back to the raw output when it is not a report', () => {
     const error = toCompileError('elm: thread blocked indefinitely', cwd)
 
@@ -94,6 +107,12 @@ describe('elmMake', () => {
       `#!/usr/bin/env node
 import { writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+if (args.some((arg) => arg.endsWith('Mismatch.elm'))) {
+  const region = { start: { line: 5, column: 19 }, end: { line: 5, column: 22 } }
+  const problem = { title: 'TYPE MISMATCH', region, message: ['Mismatch.'] }
+  process.stderr.write(JSON.stringify({ type: 'compile-errors', errors: [{ path: 'Mismatch.elm', name: 'Mismatch', problems: [problem] }] }))
+  process.exit(1)
+}
 if (args.some((arg) => arg.endsWith('Broken.elm'))) {
   process.stderr.write(JSON.stringify({ type: 'error', path: null, title: 'NO MAIN', message: ['No main.'] }))
   process.exit(1)
@@ -138,6 +157,16 @@ writeFileSync(output, JSON.stringify({ args: args.filter((arg) => arg !== '--out
     await expect(
       elmMake([path.join(root, 'Broken.elm')], { cwd: root, debug: false, optimize: false, pathToElm: fakeElm }),
     ).rejects.toMatchObject({ name: 'ElmCompileError', title: 'NO MAIN' })
+  })
+
+  it.each([
+    ['0.19.2', 6, 20],
+    ['0.19.1', 5, 19],
+  ])('reads elm-version %s in elm.json to point at the problem', async (version, line, column) => {
+    writeFileSync(path.join(root, 'elm.json'), JSON.stringify({ type: 'application', 'elm-version': version }))
+    await expect(
+      elmMake([path.join(root, 'Mismatch.elm')], { cwd: root, debug: false, optimize: false, pathToElm: fakeElm }),
+    ).rejects.toMatchObject({ title: 'TYPE MISMATCH', loc: { line, column } })
   })
 
   it('tells how to get elm when it cannot run', async () => {

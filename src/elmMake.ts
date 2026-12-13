@@ -91,7 +91,30 @@ export const renderReport = (report: Report, cwd: string, colored: boolean): str
     )
     .join('\n\n')
 
-export const toCompileError = (stderr: string, cwd: string, colored = !process.env.NO_COLOR): Error => {
+// Elm 0.19.2 counts the lines and columns of regions from 0 in its report, while its messages, Elm 0.19.1 and 0.19.3
+// count them from 1
+const countRegionsFromOne = (report: Report): Report => {
+  if (report.type === 'error') return report
+  const fromOne = ({ line, column }: Region['start']) => ({ line: line + 1, column: column + 1 })
+  return {
+    ...report,
+    errors: report.errors.map((error) => ({
+      ...error,
+      problems: error.problems.map((problem) => ({
+        ...problem,
+        region: { start: fromOne(problem.region.start), end: fromOne(problem.region.end) },
+      })),
+    })),
+  }
+}
+
+// `elmVersion` is `elm-version` in elm.json, which `elm make` requires an application to match
+export const toCompileError = (
+  stderr: string,
+  cwd: string,
+  colored = !process.env.NO_COLOR,
+  elmVersion?: string,
+): Error => {
   let report: Report
   try {
     // Elm may print other text (e.g. about a corrupted elm-stuff) before the JSON, and raw tabs inside it
@@ -99,6 +122,7 @@ export const toCompileError = (stderr: string, cwd: string, colored = !process.e
   } catch {
     return new Error(`elm make failed:\n${stderr}`)
   }
+  if (elmVersion === '0.19.2') report = countRegionsFromOne(report)
 
   const [first] = problemsOf(report)
   return new ElmCompileError(
@@ -126,10 +150,21 @@ export const elmMake = async (targets: string[], options: ElmMakeOptions): Promi
 
   try {
     const result = await run(command, args, options.cwd)
-    if (result.exitCode !== 0) throw toCompileError(result.stderr || result.stdout, options.cwd)
+    if (result.exitCode !== 0) {
+      throw toCompileError(result.stderr || result.stdout, options.cwd, undefined, await elmVersionOf(options.cwd))
+    }
     return await readFile(output, 'utf8')
   } finally {
     await rm(outputDirectory, { recursive: true, force: true })
+  }
+}
+
+const elmVersionOf = async (cwd: string): Promise<string | undefined> => {
+  try {
+    const version = JSON.parse(await readFile(path.join(cwd, 'elm.json'), 'utf8'))['elm-version']
+    return typeof version === 'string' ? version : undefined
+  } catch {
+    return undefined
   }
 }
 
