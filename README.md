@@ -150,6 +150,14 @@ elmPlugin({
 
 When `compiler` is given, `debug`, `optimize` and `pathToElm` are ignored, and [`postprocess`](#postprocess) runs on its output. To use elm-optimize-level-2, prefer `postprocess`: its `run` function compiles only the first of the given files, so [combining multiple main files](#combine-multiple-main-files-experimental) doesn't work with it.
 
+### `devtools` (Default: `true`)
+
+[`window.__ELM__`](#inspecting-running-apps) on the dev server, and [the report of compile errors](#report-of-compile-errors) in a file. Neither reaches what `vite build` outputs. To turn them off:
+
+```ts
+elmPlugin({ devtools: false })
+```
+
 ## Static Assets Handling
 
 This plugin supports importing assets by using a specific tag `[VITE_PLUGIN_ELM_ASSET:<path to asset>]` to leverage [Vite's asset handling](https://vitejs.dev/guide/assets.html#importing-asset-as-ur). When your Elm code contains a tag, this plugin replaces that string with the imported asset. It's important to note that the string should be a standalone string without any concatenation.
@@ -208,6 +216,70 @@ export default defineConfig({
     plugins: () => [elmPlugin()],
   },
 })
+```
+
+## Inspecting running apps
+
+On the dev server, `window.__ELM__` reads the model and the Msgs of the Elm apps on the page, for you in the browser console, for tests, and for AI agents driving the page with a tool like Playwright. Checks can then wait on the state itself rather than guess it from the DOM or a timeout.
+
+```js
+__ELM__.apps()
+// [{ id: 1, module: 'Main', file: '/src/Main.elm' }]
+
+__ELM__.model()
+// { page: { $: 'Post', args: ['hello'] }, shown: 20, key: '<function>', ... }
+
+__ELM__.msgs()
+// [{ seq: 1, time: 1797190685517, name: 'Tick', msg: { $: 'Tick', args: [{ $: 'Posix', args: [1797190685517] }] } }, ...]
+```
+
+- `model(app?)` gives the current model. `app` is an `id` or a `module` from `apps()`, and can be left out while one app runs.
+- `msgs(app?, { after? })` gives the latest 1000 Msgs of the app, oldest first. Pass the `seq` of one you have seen as `after` to get those that came later.
+- With the [Elm debugger](#debug-default-true-on-the-dev-server-false-in-vite-build), these are the model and Msgs of your app, not of the debugger.
+
+Values come as plain ones that JSON can hold:
+
+| Elm                                     | `__ELM__`                                  |
+| --------------------------------------- | ------------------------------------------ |
+| Records                                 | Objects                                    |
+| Custom types, `Maybe`, `Result`         | `{ $: 'Loaded', args: [...] }`             |
+| `List`, `Array`, `Set`, tuples          | Arrays (`()` as `[]`)                      |
+| `Dict`                                  | Arrays of `[key, value]`, in order of keys |
+| `Char`                                  | Strings                                    |
+| Functions, `Browser.Navigation.Key`     | `'<function>'`                             |
+| `Json.Encode.Value`, `Cmd`, `Html`, ... | `'<internals>'`                            |
+
+It needs the names that Elm drops with `--optimize`, so it's there only without [`optimize`](#optimize-default-debug-in-vite-build-false-on-the-dev-server).
+
+In Playwright:
+
+```ts
+import type { Devtools } from 'vite-plugin-elm'
+
+declare global {
+  interface Window {
+    __ELM__: Devtools
+  }
+}
+
+await page.getByRole('button', { name: 'Next' }).click()
+await page.waitForFunction(() => window.__ELM__.model<{ active: number }>().active === 300)
+```
+
+### Report of compile errors
+
+While compiling fails, `elm-stuff/vite-plugin-elm/report.json` next to `elm.json` has the errors, both on the dev server and in `vite build`. Each has what `elm make --report=json` gave (`report`, or `null` for failures outside of `elm make`), the message as the Elm CLI prints it (`message`), and the compiled main files (`targets`). The file goes away once everything compiles.
+
+```json
+{
+  "errors": [
+    {
+      "targets": ["src/Main.elm"],
+      "message": "-- TYPE MISMATCH ---------------------------------------------------- src/Main.elm\n\n...",
+      "report": { "type": "compile-errors", "errors": [{ "path": "/.../src/Main.elm", "name": "Main", "problems": [...] }] }
+    }
+  ]
+}
 ```
 
 ## Migrating from v3

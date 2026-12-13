@@ -1,3 +1,4 @@
+import { readdir, readFile } from 'node:fs/promises'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { useExample } from './example.js'
 
@@ -75,6 +76,16 @@ describe.each<{ name: string; env: Record<string, string> }>([
       await page.getByText('Pong from Elm worker to a Web Worker').waitFor()
       await page.getByText('Browser.element bundled with Platform.worker').waitFor()
     })
+  })
+
+  test('leaves the devtools out', async () => {
+    const files = (await readdir(example.path('dist'), { recursive: true })).filter((file) => /\.(js|html)$/.test(file))
+    expect(files.length).toBeGreaterThan(0)
+    for (const file of files) {
+      const content = await readFile(example.path(`dist/${file}`), 'utf8')
+      expect(content, file).not.toContain('__ELM__')
+      expect(content, file).not.toContain('vite-plugin-elm/devtools')
+    }
   })
 
   describe('raw loading', () => {

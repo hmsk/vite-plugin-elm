@@ -48,6 +48,13 @@ describe('toCompileError', () => {
     expect(error.message).toContain('I cannot do addition with String values: ^^^\n\nHint: Switch to (++)')
   })
 
+  it('keeps the report as elm make gave it', () => {
+    const error = toCompileError(compileErrors, cwd, false)
+
+    expect(error).toBeInstanceOf(ElmCompileError)
+    expect((error as ElmCompileError).report).toEqual(JSON.parse(compileErrors))
+  })
+
   it('keeps colors of the message', () => {
     const { message } = toCompileError(compileErrors, cwd, true)
 
