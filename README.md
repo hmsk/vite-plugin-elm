@@ -22,6 +22,13 @@ The plugin runs `elm` from the closest `node_modules/.bin`, looking up from the 
 
 `npm i -D elm` installs the latest Elm. Its version has to match `elm-version` in your `elm.json`, so for a project on Elm 0.19.1, install `elm@0.19.1-6` or update `elm-version`.
 
+npm 11 and later skip the install scripts of dependencies until you approve them, and list `elm` (and `elm-format`) as skipped. Since `elm@0.19.1-6`, `elm` runs without its script, which only puts the binary in place of a Node.js wrapper. Older versions download the binary in the script. If `elm` doesn't run, approve the scripts and run them:
+
+```
+npm install-scripts approve elm elm-format
+npm rebuild elm elm-format
+```
+
 In `vite.config.(js|ts)`:
 
 ```ts
