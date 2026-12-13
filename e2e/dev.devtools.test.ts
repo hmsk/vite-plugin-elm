@@ -128,8 +128,12 @@ describe('report of compile errors', () => {
     expect(errors[0].message).toMatch(/^-- TYPE MISMATCH -+ src\/Application\.elm\n/)
     expect(errors[0].report).toMatchObject({
       type: 'compile-errors',
-      errors: [{ name: 'Application', problems: [{ title: 'TYPE MISMATCH', region: { start: { line } } }] }],
+      errors: [{ name: 'Application', problems: [{ title: 'TYPE MISMATCH' }] }],
     })
+    // Elm 0.19.2 starts the region a line earlier than 0.19.1 and 0.19.3 do
+    const { region } = errors[0].report.errors[0].problems[0]
+    expect(region.start.line).toBeLessThanOrEqual(line)
+    expect(region.end.line).toBeGreaterThanOrEqual(line)
 
     await example.amend('src/Application.elm', broken, fine)
     await example.page.locator('vite-error-overlay').waitFor({ state: 'detached' })
