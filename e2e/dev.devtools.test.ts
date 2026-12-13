@@ -130,10 +130,9 @@ describe('report of compile errors', () => {
       type: 'compile-errors',
       errors: [{ name: 'Application', problems: [{ title: 'TYPE MISMATCH' }] }],
     })
-    // Elm 0.19.2 starts the region a line earlier than 0.19.1 and 0.19.3 do
+    // Elm 0.19.2 counts lines and columns from 0 in its report, unlike 0.19.1 and 0.19.3
     const { region } = errors[0].report.errors[0].problems[0]
-    expect(region.start.line).toBeLessThanOrEqual(line)
-    expect(region.end.line).toBeGreaterThanOrEqual(line)
+    expect([line - 1, line]).toContain(region.start.line)
 
     await example.amend('src/Application.elm', broken, fine)
     await example.page.locator('vite-error-overlay').waitFor({ state: 'detached' })
