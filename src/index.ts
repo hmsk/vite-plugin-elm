@@ -1,5 +1,5 @@
 import { basename, join, normalize, relative, resolve } from 'path'
-import { isFileLoadingAllowed, normalizePath, type EnvironmentModuleNode, type Plugin, type ResolvedConfig } from 'vite'
+import { isFileLoadingAllowed, normalizePath, type EnvironmentModuleNode, type Plugin } from 'vite'
 import { compile, findClosestElmJson } from './compiler.js'
 import { findLocalDependencies } from './dependencies.js'
 import { ElmCompileError } from './elmMake.js'
@@ -34,13 +34,11 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
   const compilableFiles: Map<string, Set<string>> = new Map()
   // Importer of each `?with=` import, which accompanying paths are relative to
   const importersOfCombined: Map<string, string> = new Map()
-  let config: ResolvedConfig | undefined
 
   return {
     name: 'vite-plugin-elm',
     enforce: 'pre',
     configResolved(resolvedConfig) {
-      config = resolvedConfig
       // The command, not NODE_ENV, as tools like Vitest set NODE_ENV=test, which `vite build` keeps
       options = parseOptions(userOptions, resolvedConfig.command === 'build')
     },
@@ -95,9 +93,12 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
 
       const targets = [pathname, ...accompanies]
       // The dev server responds with what this compiles, so keep to the files Vite may serve
-      if (config?.command === 'serve') {
-        const servingConfig = config
-        const denied = targets.find((target) => !isFileLoadingAllowed(servingConfig, normalizePath(resolve(target))))
+      // Vite 8.4 takes the environment's config, as its own dev server does
+      const environmentConfig = this.environment.config
+      if (environmentConfig.command === 'serve') {
+        const denied = targets.find(
+          (target) => !isFileLoadingAllowed(environmentConfig, normalizePath(resolve(target))),
+        )
         if (denied) {
           throw new Error(
             `${denied} is outside of Vite's serving allow list. Add its directory to server.fs.allow to compile it: https://vite.dev/config/server-options#server-fs-allow`,
