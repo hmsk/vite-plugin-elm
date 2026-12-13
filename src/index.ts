@@ -53,11 +53,14 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       if (resolved) importersOfCombined.set(resolved.id, importer)
       return resolved
     },
-    hotUpdate({ type, file, modules }) {
+    async hotUpdate({ type, file, modules, read }) {
       if (type !== 'update') return
       const { valid } = parseImportId(file)
       // Changing elm.json, e.g. by `elm install`, changes what Elm files compile to
       if (!valid && basename(file) !== 'elm.json') return
+      // A file written in place is empty for a moment, and the watcher may report only that. Vite's `read` waits for
+      // the content, so compiling doesn't read an empty file and miss the write that follows.
+      await read()
 
       const modulesToCompile: EnvironmentModuleNode[] = []
       compilableFiles.forEach((dependencies, compilableFile) => {
