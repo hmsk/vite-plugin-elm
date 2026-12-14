@@ -22,7 +22,7 @@ interface Region {
 }
 
 // The shape `elm make --report=json` writes to stderr
-type Report =
+export type Report =
   | { type: 'error'; path: string | null; title: string; message: MessageChunk[] }
   | {
       type: 'compile-errors'
@@ -31,15 +31,18 @@ type Report =
 
 export class ElmCompileError extends Error {
   readonly title: string
+  // What `elm make --report=json` gave
+  readonly report: Report
   // Picked up by Vite to point at the source
   readonly id?: string
   readonly loc?: { file: string; line: number; column: number }
 
-  constructor(message: string, title: string, location?: { file: string } & Region['start']) {
+  constructor(message: string, report: Report, title: string, location?: { file: string } & Region['start']) {
     super(message)
     this.name = 'ElmCompileError'
     // It's about the Elm code, so the plugin's stack trace is just noise next to it
     this.stack = `${this.name}: ${message}`
+    this.report = report
     this.title = title
     if (location) {
       this.id = location.file
@@ -75,7 +78,43 @@ const renderProblem = (title: string, file: string | null, message: MessageChunk
   return `${colored ? `\x1b[36m${header}\x1b[0m` : header}\n\n${message.map((chunk) => renderChunk(chunk, colored)).join('')}`
 }
 
-export const toCompileError = (stderr: string, cwd: string, colored = !process.env.NO_COLOR): Error => {
+const problemsOf = (report: Report) =>
+  report.type === 'error'
+    ? [{ title: report.title, path: report.path, message: report.message, region: undefined }]
+    : report.errors.flatMap((error) => error.problems.map((problem) => ({ ...problem, path: error.path })))
+
+// The report as the Elm CLI prints it, with paths relative to cwd
+export const renderReport = (report: Report, cwd: string, colored: boolean): string =>
+  problemsOf(report)
+    .map((problem) =>
+      renderProblem(problem.title, problem.path && path.relative(cwd, problem.path), problem.message, colored),
+    )
+    .join('\n\n')
+
+// Elm 0.19.2 counts the lines and columns of regions from 0 in its report, while its messages, Elm 0.19.1 and 0.19.3
+// count them from 1
+const countRegionsFromOne = (report: Report): Report => {
+  if (report.type === 'error') return report
+  const fromOne = ({ line, column }: Region['start']) => ({ line: line + 1, column: column + 1 })
+  return {
+    ...report,
+    errors: report.errors.map((error) => ({
+      ...error,
+      problems: error.problems.map((problem) => ({
+        ...problem,
+        region: { start: fromOne(problem.region.start), end: fromOne(problem.region.end) },
+      })),
+    })),
+  }
+}
+
+// `elmVersion` is `elm-version` in elm.json, which `elm make` requires an application to match
+export const toCompileError = (
+  stderr: string,
+  cwd: string,
+  colored = !process.env.NO_COLOR,
+  elmVersion?: string,
+): Error => {
   let report: Report
   try {
     // Elm may print other text (e.g. about a corrupted elm-stuff) before the JSON, and raw tabs inside it
@@ -83,23 +122,14 @@ export const toCompileError = (stderr: string, cwd: string, colored = !process.e
   } catch {
     return new Error(`elm make failed:\n${stderr}`)
   }
+  if (elmVersion === '0.19.2') report = countRegionsFromOne(report)
 
-  if (report.type === 'error') {
-    return new ElmCompileError(
-      renderProblem(report.title, report.path && path.relative(cwd, report.path), report.message, colored),
-      report.title,
-    )
-  }
-
-  const problems = report.errors.flatMap((error) => error.problems.map((problem) => ({ ...problem, path: error.path })))
-  const message = problems
-    .map((problem) => renderProblem(problem.title, path.relative(cwd, problem.path), problem.message, colored))
-    .join('\n\n')
-  const [first] = problems
+  const [first] = problemsOf(report)
   return new ElmCompileError(
-    message,
+    renderReport(report, cwd, colored),
+    report,
     first?.title ?? 'COMPILE ERROR',
-    first && { file: first.path, ...first.region.start },
+    first?.path && first.region ? { file: first.path, ...first.region.start } : undefined,
   )
 }
 
@@ -120,10 +150,21 @@ export const elmMake = async (targets: string[], options: ElmMakeOptions): Promi
 
   try {
     const result = await run(command, args, options.cwd)
-    if (result.exitCode !== 0) throw toCompileError(result.stderr || result.stdout, options.cwd)
+    if (result.exitCode !== 0) {
+      throw toCompileError(result.stderr || result.stdout, options.cwd, undefined, await elmVersionOf(options.cwd))
+    }
     return await readFile(output, 'utf8')
   } finally {
     await rm(outputDirectory, { recursive: true, force: true })
+  }
+}
+
+const elmVersionOf = async (cwd: string): Promise<string | undefined> => {
+  try {
+    const version = JSON.parse(await readFile(path.join(cwd, 'elm.json'), 'utf8'))['elm-version']
+    return typeof version === 'string' ? version : undefined
+  } catch {
+    return undefined
   }
 }
 

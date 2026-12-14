@@ -4,7 +4,7 @@
 [![npm next channel](https://img.shields.io/npm/v/vite-plugin-elm/next?style=for-the-badge&color=yellow)](https://www.npmjs.com/package/vite-plugin-elm/v/next)
 [![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/hmsk/vite-plugin-elm/main.yml?branch=main&style=for-the-badge)](https://github.com/hmsk/vite-plugin-elm/actions/workflows/main.yml)
 
-A plugin that enables us to compile an Elm [application](https://package.elm-lang.org/packages/elm/browser/latest/Browser#application), [document](https://package.elm-lang.org/packages/elm/browser/latest/Browser#document), or [element](https://package.elm-lang.org/packages/elm/browser/latest/Browser#element) within your [Vite](https://github.com/vitejs/vite) project. In development, [hot module replacement](https://vitejs.dev/guide/features.html#hot-module-replacement) works to some extent.
+A plugin that enables us to compile an Elm [application](https://package.elm-lang.org/packages/elm/browser/latest/Browser#application), [document](https://package.elm-lang.org/packages/elm/browser/latest/Browser#document), or [element](https://package.elm-lang.org/packages/elm/browser/latest/Browser#element) within your [Vite](https://github.com/vitejs/vite) project. In development, [hot module replacement](https://vitejs.dev/guide/features.html#hot-module-replacement) works to some extent, and you, your tests and AI coding agents can [look into running apps](#inspecting-running-apps).
 
 ```ts
 import { Elm } from './MyApplication.elm'
@@ -21,6 +21,12 @@ npm i -D vite-plugin-elm elm
 The plugin runs `elm` from the closest `node_modules/.bin`, looking up from the directory having `elm.json`, or from `PATH`. See [`pathToElm`](#pathtoelm) to use another one.
 
 `npm i -D elm` installs the latest Elm. Its version has to match `elm-version` in your `elm.json`, so for a project on Elm 0.19.1, install `elm@0.19.1-6` or update `elm-version`.
+
+npm 11 lists `elm` (and `elm-format`) as dependencies whose install scripts aren't approved in `allowScripts` yet. By default, npm still runs them with that notice. To silence it, or to install with `strict-allow-scripts`, which fails the install instead, approve them:
+
+```
+npm install-scripts approve elm elm-format
+```
 
 In `vite.config.(js|ts)`:
 
@@ -81,6 +87,74 @@ app.ports.sendMessage.subscribe((message: string) => console.log(message))
 
 For Vite 5, install v3: `npm i -D vite-plugin-elm@3`.
 
+## Inspecting running apps
+
+On the dev server, `window.__VITE_PLUGIN_ELM__` reads the model and the Msgs of the Elm apps on the page, for you in the browser console and for tests.
+
+It can also help AI coding agents check what they built. Driving the page with a tool like Playwright, an agent can read the model rather than infer it from the DOM, wait for a state rather than a fixed time, see the order of Msgs, and read compile errors as JSON from [a file](#report-of-compile-errors).
+
+```js
+const elm = window.__VITE_PLUGIN_ELM__
+
+elm.apps()
+// [{ id: 1, module: 'Main', file: '/src/Main.elm' }]
+
+elm.model()
+// { page: { $: 'Post', args: ['hello'] }, shown: 20, key: '<function>', ... }
+
+elm.msgs()
+// [{ seq: 1, time: 1797190685517, name: 'Tick', msg: { $: 'Tick', args: [{ $: 'Posix', args: [1797190685517] }] } }, ...]
+```
+
+- `model(app?)` gives the current model. `app` is an `id` or a `module` from `apps()`, and can be left out while one app runs.
+- `msgs(app?, { after? })` gives the latest 1000 Msgs of the app, oldest first. Pass the `seq` of one you have seen as `after` to get those that came later.
+- With the [Elm debugger](#debug-default-true-on-the-dev-server-false-in-vite-build), these are the model and Msgs of your app, not of the debugger.
+
+Values come as plain ones that JSON can hold:
+
+| Elm                                     | Given as                                   |
+| --------------------------------------- | ------------------------------------------ |
+| Records                                 | Objects                                    |
+| Custom types, `Maybe`, `Result`         | `{ $: 'Loaded', args: [...] }`             |
+| `List`, `Array`, `Set`, tuples          | Arrays (`()` as `[]`)                      |
+| `Dict`                                  | Arrays of `[key, value]`, in order of keys |
+| `Char`                                  | Strings                                    |
+| Functions, `Browser.Navigation.Key`     | `'<function>'`                             |
+| `Json.Encode.Value`, `Cmd`, `Html`, ... | `'<internals>'`                            |
+
+It needs the names that Elm drops with `--optimize`, so it's there only without [`optimize`](#optimize-default-debug-in-vite-build-false-on-the-dev-server). `vite build` outputs none of it, and the [`devtools`](#devtools-default-true) option turns it off.
+
+In Playwright:
+
+```ts
+import type { Devtools } from 'vite-plugin-elm'
+
+declare global {
+  interface Window {
+    __VITE_PLUGIN_ELM__: Devtools
+  }
+}
+
+await page.getByRole('button', { name: 'Next' }).click()
+await page.waitForFunction(() => window.__VITE_PLUGIN_ELM__.model<{ active: number }>().active === 300)
+```
+
+### Report of compile errors
+
+While compiling fails, `elm-stuff/vite-plugin-elm/report.json` next to `elm.json` has the errors, both on the dev server and in `vite build`. Each has what `elm make --report=json` gave (`report`, or `null` for failures outside of `elm make`), the message as the Elm CLI prints it (`message`), and the compiled main files (`targets`). The file goes away once everything compiles.
+
+```json
+{
+  "errors": [
+    {
+      "targets": ["src/Main.elm"],
+      "message": "-- TYPE MISMATCH ---------------------------------------------------- src/Main.elm\n\n...",
+      "report": { "type": "compile-errors", "errors": [{ "path": "/.../src/Main.elm", "name": "Main", "problems": [...] }] }
+    }
+  ]
+}
+```
+
 ## Options
 
 ### `debug` (Default: `true` on the dev server, `false` in `vite build`)
@@ -112,6 +186,14 @@ elmPlugin({ debug: false, optimize: false })
 ```
 
 When set to `true`, it optimizes the build and prohibits the usage of Debug Elm functions. If you specify the optimize attribute, you must indicate whether debugging is needed. This is because you might want to have debug traces for the purpose of observing all actions, not necessarily for debugging specific issues.
+
+### `devtools` (Default: `true`)
+
+[`window.__VITE_PLUGIN_ELM__`](#inspecting-running-apps) on the dev server, and [the report of compile errors](#report-of-compile-errors) in a file. Neither reaches what `vite build` outputs. To turn them off:
+
+```ts
+elmPlugin({ devtools: false })
+```
 
 ### `pathToElm`
 

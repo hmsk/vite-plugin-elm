@@ -171,6 +171,8 @@ export const useExample = ({ command, env }: Options) => {
       return page
     },
     url: (path: string) => new URL(path, server.url).toString(),
+    // A file in the copy of the example, e.g. what `vite build` wrote in dist
+    path: (path: string) => join(dir, path),
     goto: (path: string) => page.goto(new URL(path, server.url).toString()),
     // Replaces `target` in a file of the example copy, e.g. `src/Hello.elm`. Give pairs of a target and its replacement
     // for edits at once, as Vite may miss a change that follows another too soon

@@ -6,6 +6,7 @@ import { ElmCompileError } from './elmMake.js'
 import { injectHMR } from './hmrInjector.js'
 import { acquireLock } from './mutex.js'
 import { parseOptions, type InputOptions, type ParsedOptions } from './pluginOptions.js'
+import { updateReport } from './report.js'
 
 const trimDebugMessage = (code: string): string => code.replace(/(console\.warn\('Compiled in DEBUG mode)/, '// $1')
 const viteProjectPath = (dependency: string) => `/${relative(process.cwd(), dependency)}`
@@ -117,9 +118,25 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       ]
       compilableFiles.set(id, new Set([...accompanies, ...dependencies, ...elmJsons]))
 
+      // The directory `elm make` runs in
+      const [elmJsonDir] = elmJsonDirs
+      const report = (error?: unknown) =>
+        options.devtools && elmJsonDir
+          ? updateReport(elmJsonDir, targets, error).catch((e) =>
+              this.warn(`Failed to update the report of compile errors: ${e}`),
+            )
+          : undefined
+
       const releaseLock = await acquireLock()
       try {
-        const compiled = await compile(targets, options.compilerOptions, options.postprocess)
+        let compiled: string
+        try {
+          compiled = await compile(targets, options.compilerOptions, options.postprocess)
+        } catch (e) {
+          await report(e)
+          throw e
+        }
+        await report()
 
         // Apparently `addWatchFile` may not exist: https://github.com/hmsk/vite-plugin-elm/pull/36
         if (this.addWatchFile) {
@@ -127,7 +144,9 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
         }
 
         return {
-          code: options.isBuild ? compiled : trimDebugMessage(injectHMR(compiled, dependencies.map(hmrDependencyId))),
+          code: options.isBuild
+            ? compiled
+            : trimDebugMessage(injectHMR(compiled, dependencies.map(hmrDependencyId), { devtools: options.devtools })),
           map: null,
           moduleType: 'js',
         }
@@ -148,3 +167,6 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
 }
 
 export default plugin
+
+// The type of `window.__VITE_PLUGIN_ELM__`, e.g. for Playwright tests
+export type { Devtools } from './devtools.js'

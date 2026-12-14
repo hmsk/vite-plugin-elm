@@ -1,4 +1,6 @@
-const injectElmHot = (compiledESM: string, dependencies: string[]): string => `
+import { installDevtools, toReadable } from './devtools.js'
+
+const injectElmHot = (compiledESM: string, dependencies: string[], devtools: boolean): string => `
 ${compiledESM}
 
 /* This HMR code is heavily basing on elm-hot by Keith Lazuka which is published under the MIT License
@@ -33,6 +35,16 @@ if (import.meta.hot) {
       }
     }
   }
+
+  // Without --optimize, Elm keeps the names of variants, which the devtools need to show values
+  const devtools = ${
+    devtools
+      ? `typeof _Utils_Tuple2 !== 'undefined' && _Utils_Tuple2(0, 0).$ === '#2'
+    ? (${installDevtools})(globalThis, ${toReadable})
+    : null`
+      : 'null'
+  }
+  const moduleFile = decodeURIComponent(new URL(import.meta.url).pathname)
 
   const instances = import.meta.hot.data ? import.meta.hot.data.instances || {} : {}
   let uid = import.meta.hot.data ? import.meta.hot.data.uid || 0 : 0
@@ -105,6 +117,7 @@ if (import.meta.hot) {
       initialHref: typeof location !== 'undefined' ? location.href : null,
       isWorker: false
     }
+    if (devtools) devtools.add(instance, { module: path, file: moduleFile, model: () => latestAppModel(instance.lastState) })
     return instances[id] = instance
   }
 
@@ -318,6 +331,8 @@ if (import.meta.hot) {
   const isDebuggerModel = (model) => model && (model.hasOwnProperty("expando") || model.hasOwnProperty("expandoModel")) && model.hasOwnProperty("state")
   // The model of the app in what init gives, which the debugger wraps as running
   const appModel = (model) => isDebuggerModel(model) ? model.state.a : model
+  // The debugger keeps the latest model of the app whether it's running or paused
+  const latestAppModel = (model) => isDebuggerModel(model) ? (model.state.$ === 'Running' ? model.state.a : model.state.c) : model
 
   // Elm's equality, except that every function equals any other, as the new code has its own. Without recursion,
   // since a list nests as deep as it is long
@@ -444,7 +459,19 @@ if (import.meta.hot) {
       }
     }
 
-    return initialize(flagDecoder, args, hookedInit, update, subscriptions, hookedStepperBuilder)
+    // Notes each Msg for the devtools. The debugger wraps those of the app in its UserMsg, and has its own too
+    const notedUpdate = devtools && instance
+      ? F2((msg, model) => {
+        if (!isDebuggerModel(model)) {
+          devtools.record(instance, msg)
+        } else if (msg.$ === 'UserMsg') {
+          devtools.record(instance, msg.a)
+        }
+        return A2(update, msg, model)
+      })
+      : update
+
+    return initialize(flagDecoder, args, hookedInit, notedUpdate, subscriptions, hookedStepperBuilder)
   }
 
   const originalBinding = _Scheduler_binding
@@ -476,6 +503,7 @@ if (import.meta.hot) {
     })
 
     removedInstances.forEach((id) => {
+      if (devtools) devtools.remove(instances[id])
       delete instances[id]
     })
 
@@ -496,5 +524,8 @@ const hotFixForElmHotNavKey = (esm: string): string => {
     : esm
 }
 
-export const injectHMR = (compiledESM: string, dependencies: string[]): string =>
-  injectElmHot(hotFixForElmHotNavKey(compiledESM), dependencies)
+export const injectHMR = (
+  compiledESM: string,
+  dependencies: string[],
+  { devtools = false }: { devtools?: boolean } = {},
+): string => injectElmHot(hotFixForElmHotNavKey(compiledESM), dependencies, devtools)

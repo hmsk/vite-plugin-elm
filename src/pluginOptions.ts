@@ -8,6 +8,8 @@ export interface InputOptions {
   compiler?: CustomCompiler
   // Transforms the compiled JavaScript before the plugin turns it into an ES module, e.g. with elm-optimize-level-2
   postprocess?: Postprocess
+  // `window.__VITE_PLUGIN_ELM__` on the dev server, and compile errors in elm-stuff/vite-plugin-elm/report.json
+  devtools?: boolean
 }
 
 export interface ParsedOptions {
@@ -15,6 +17,7 @@ export interface ParsedOptions {
   isBuild: boolean
   compilerOptions: ElmCompilerOptions | CustomCompiler
   postprocess?: Postprocess
+  devtools: boolean
 }
 
 export const parseOptions = (inputOptions: InputOptions, isBuild: boolean): ParsedOptions => {
@@ -32,5 +35,6 @@ export const parseOptions = (inputOptions: InputOptions, isBuild: boolean): Pars
       ...(inputOptions.pathToElm ? { pathToElm: inputOptions.pathToElm } : {}),
     },
     ...(inputOptions.postprocess ? { postprocess: inputOptions.postprocess } : {}),
+    devtools: inputOptions.devtools ?? true,
   }
 }

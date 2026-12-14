@@ -15,6 +15,7 @@ describe('on the dev server', () => {
         debug: true,
         optimize: false,
       },
+      devtools: true,
     })
   })
 
@@ -25,6 +26,7 @@ describe('on the dev server', () => {
         debug: false,
         optimize: true,
       },
+      devtools: true,
     })
   })
 
@@ -36,6 +38,7 @@ describe('on the dev server', () => {
         optimize: false,
         pathToElm: 'lamdera',
       },
+      devtools: true,
     })
   })
 
@@ -53,6 +56,7 @@ describe('on the dev server', () => {
       compilerOptions: {
         compile: expect.any(Function),
       },
+      devtools: true,
     })
   })
 
@@ -62,6 +66,7 @@ describe('on the dev server', () => {
       isBuild: false,
       compilerOptions: { debug: true, optimize: false },
       postprocess,
+      devtools: true,
     })
   })
 
@@ -69,6 +74,10 @@ describe('on the dev server', () => {
   it('does not follow NODE_ENV', () => {
     vi.stubEnv('NODE_ENV', 'production')
     expect(parseOptions({}, false).compilerOptions).toEqual({ debug: true, optimize: false })
+  })
+
+  it('turns devtools off as given', () => {
+    expect(parseOptions({ devtools: false }, false).devtools).toBe(false)
   })
 
   it('tells how to migrate from nodeElmCompilerOptions', () => {
@@ -85,6 +94,7 @@ describe('in vite build', () => {
         debug: false,
         optimize: true,
       },
+      devtools: true,
     })
   })
 
@@ -95,6 +105,7 @@ describe('in vite build', () => {
         debug: true,
         optimize: false,
       },
+      devtools: true,
     })
   })
 
@@ -105,6 +116,7 @@ describe('in vite build', () => {
         debug: true,
         optimize: false,
       },
+      devtools: true,
     })
   })
 })
