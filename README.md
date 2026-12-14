@@ -91,7 +91,7 @@ For Vite 5, install v3: `npm i -D vite-plugin-elm@3`.
 
 On the dev server, `window.__VITE_PLUGIN_ELM__` reads the model and the Msgs of the Elm apps on the page, for you in the browser console and for tests.
 
-It makes AI coding much more efficient. An agent driving the page with a tool like Playwright to check what it built can read the model instead of guessing it from the DOM, wait until the model gets to a state instead of for a guessed timeout, see which Msgs came in which order, and read compile errors as JSON from [a file](#report-of-compile-errors). Tell your agent about it, e.g. in `CLAUDE.md` or `AGENTS.md`.
+It can also help AI coding agents check what they built. Driving the page with a tool like Playwright, an agent can read the model rather than infer it from the DOM, wait for a state rather than a fixed time, see the order of Msgs, and read compile errors as JSON from [a file](#report-of-compile-errors).
 
 ```js
 const elm = window.__VITE_PLUGIN_ELM__
