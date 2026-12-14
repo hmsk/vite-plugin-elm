@@ -83,7 +83,7 @@ describe.each<{ name: string; env: Record<string, string> }>([
     expect(files.length).toBeGreaterThan(0)
     for (const file of files) {
       const content = await readFile(example.path(`dist/${file}`), 'utf8')
-      expect(content, file).not.toContain('__ELM__')
+      expect(content, file).not.toContain('__VITE_PLUGIN_ELM__')
       expect(content, file).not.toContain('vite-plugin-elm/devtools')
     }
   })

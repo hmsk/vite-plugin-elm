@@ -168,5 +168,5 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
 
 export default plugin
 
-// The type of `window.__ELM__`, e.g. for Playwright tests
+// The type of `window.__VITE_PLUGIN_ELM__`, e.g. for Playwright tests
 export type { Devtools } from './devtools.js'

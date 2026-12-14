@@ -158,7 +158,7 @@ When `compiler` is given, `debug`, `optimize` and `pathToElm` are ignored, and [
 
 ### `devtools` (Default: `true`)
 
-[`window.__ELM__`](#inspecting-running-apps) on the dev server, and [the report of compile errors](#report-of-compile-errors) in a file. Neither reaches what `vite build` outputs. To turn them off:
+[`window.__VITE_PLUGIN_ELM__`](#inspecting-running-apps) on the dev server, and [the report of compile errors](#report-of-compile-errors) in a file. Neither reaches what `vite build` outputs. To turn them off:
 
 ```ts
 elmPlugin({ devtools: false })
@@ -226,16 +226,18 @@ export default defineConfig({
 
 ## Inspecting running apps
 
-On the dev server, `window.__ELM__` reads the model and the Msgs of the Elm apps on the page, for you in the browser console, for tests, and for AI agents driving the page with a tool like Playwright. Checks can then wait on the state itself rather than guess it from the DOM or a timeout.
+On the dev server, `window.__VITE_PLUGIN_ELM__` reads the model and the Msgs of the Elm apps on the page, for you in the browser console, for tests, and for AI agents driving the page with a tool like Playwright. Checks can then wait on the state itself rather than guess it from the DOM or a timeout.
 
 ```js
-__ELM__.apps()
+const elm = window.__VITE_PLUGIN_ELM__
+
+elm.apps()
 // [{ id: 1, module: 'Main', file: '/src/Main.elm' }]
 
-__ELM__.model()
+elm.model()
 // { page: { $: 'Post', args: ['hello'] }, shown: 20, key: '<function>', ... }
 
-__ELM__.msgs()
+elm.msgs()
 // [{ seq: 1, time: 1797190685517, name: 'Tick', msg: { $: 'Tick', args: [{ $: 'Posix', args: [1797190685517] }] } }, ...]
 ```
 
@@ -245,7 +247,7 @@ __ELM__.msgs()
 
 Values come as plain ones that JSON can hold:
 
-| Elm                                     | `__ELM__`                                  |
+| Elm                                     | Given as                                   |
 | --------------------------------------- | ------------------------------------------ |
 | Records                                 | Objects                                    |
 | Custom types, `Maybe`, `Result`         | `{ $: 'Loaded', args: [...] }`             |
@@ -264,12 +266,12 @@ import type { Devtools } from 'vite-plugin-elm'
 
 declare global {
   interface Window {
-    __ELM__: Devtools
+    __VITE_PLUGIN_ELM__: Devtools
   }
 }
 
 await page.getByRole('button', { name: 'Next' }).click()
-await page.waitForFunction(() => window.__ELM__.model<{ active: number }>().active === 300)
+await page.waitForFunction(() => window.__VITE_PLUGIN_ELM__.model<{ active: number }>().active === 300)
 ```
 
 ### Report of compile errors

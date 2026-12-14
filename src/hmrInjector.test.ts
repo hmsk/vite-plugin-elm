@@ -25,14 +25,14 @@ describe('injectHMR', () => {
   it('leaves the devtools out by default', () => {
     const injected = injectHMR(compiled, [])
 
-    expect(injected).not.toContain('__ELM__')
+    expect(injected).not.toContain('__VITE_PLUGIN_ELM__')
     expect(injected).toContain('const devtools = null')
   })
 
   it('includes the devtools', () => {
     const injected = injectHMR(compiled, ['/src/Message.elm'], { devtools: true })
 
-    expect(injected).toContain('__ELM__')
+    expect(injected).toContain('__VITE_PLUGIN_ELM__')
     expect(() => parseModule(injected)).not.toThrow()
   })
 

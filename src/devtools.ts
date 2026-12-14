@@ -20,7 +20,7 @@ export interface RecordedMsg {
 }
 
 /**
- * `window.__ELM__` on the dev server, for people and AI agents to look into running Elm apps.
+ * `window.__VITE_PLUGIN_ELM__` on the dev server, for people and AI agents to look into running Elm apps.
  * `app` is an id or a module name from `apps()`, and can be left out while one app runs.
  */
 export interface Devtools {
@@ -135,7 +135,7 @@ export const toReadable = (value: unknown): unknown => {
 }
 
 /**
- * Sets up `__ELM__` on `scope` once, for every Elm module on the page to share, and returns the hooks for them.
+ * Sets up `__VITE_PLUGIN_ELM__` on `scope` once, for every Elm module on the page to share, and returns the hooks for them.
  */
 export const installDevtools = (scope: object, convert: (value: unknown) => unknown): DevtoolsHooks => {
   const registryKey = Symbol.for('vite-plugin-elm/devtools')
@@ -185,7 +185,7 @@ export const installDevtools = (scope: object, convert: (value: unknown) => unkn
     },
   }
 
-  globals.__ELM__ = devtools
+  globals.__VITE_PLUGIN_ELM__ = devtools
   globals[registryKey] = hooks
   return hooks
 }

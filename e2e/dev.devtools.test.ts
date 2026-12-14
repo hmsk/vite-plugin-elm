@@ -6,15 +6,15 @@ import { navigationType, useExample } from './example.js'
 
 declare global {
   interface Window {
-    __ELM__: Devtools
+    __VITE_PLUGIN_ELM__: Devtools
   }
 }
 
 const example = useExample({ command: 'dev' })
 
-const ready = (page: Page) => page.waitForFunction(() => window.__ELM__?.apps().length > 0)
+const ready = (page: Page) => page.waitForFunction(() => window.__VITE_PLUGIN_ELM__?.apps().length > 0)
 
-describe('window.__ELM__ on Browser.application', () => {
+describe('window.__VITE_PLUGIN_ELM__ on Browser.application', () => {
   const open = async () => {
     await example.goto('/application.html')
     await ready(example.page)
@@ -22,14 +22,14 @@ describe('window.__ELM__ on Browser.application', () => {
 
   test('lists the app', async () => {
     await open()
-    expect(await example.page.evaluate(() => window.__ELM__.apps())).toEqual([
+    expect(await example.page.evaluate(() => window.__VITE_PLUGIN_ELM__.apps())).toEqual([
       { id: 1, module: 'Application', file: '/src/Application.elm' },
     ])
   })
 
   test('reads the initial model', async () => {
     await open()
-    expect(await example.page.evaluate(() => window.__ELM__.model())).toMatchObject({
+    expect(await example.page.evaluate(() => window.__VITE_PLUGIN_ELM__.model())).toMatchObject({
       key: '<function>',
       url: {
         protocol: { $: 'Http', args: [] },
@@ -47,7 +47,7 @@ describe('window.__ELM__ on Browser.application', () => {
     await page.getByLabel('Count').click()
     await page.getByLabel('Count').click()
     // Waits on the model itself, instead of the DOM or a timeout
-    await page.waitForFunction(() => window.__ELM__.model<{ clicks: number }>().clicks === 2)
+    await page.waitForFunction(() => window.__VITE_PLUGIN_ELM__.model<{ clicks: number }>().clicks === 2)
   })
 
   test('records Msgs in order', async () => {
@@ -55,9 +55,9 @@ describe('window.__ELM__ on Browser.application', () => {
     const { page } = example
     await page.getByLabel('Count').click()
     await page.getByText('Move').click()
-    await page.waitForFunction(() => window.__ELM__.msgs().length === 3)
+    await page.waitForFunction(() => window.__VITE_PLUGIN_ELM__.msgs().length === 3)
 
-    const msgs = await page.evaluate(() => window.__ELM__.msgs())
+    const msgs = await page.evaluate(() => window.__VITE_PLUGIN_ELM__.msgs())
     // The debugger's own Msgs aren't there
     expect(msgs.map(({ name }) => name)).toEqual(['Clicked', 'UrlRequested', 'UrlChanged'])
     expect(msgs[2].msg).toMatchObject({ $: 'UrlChanged', args: [{ fragment: { $: 'Just', args: ['moved'] } }] })
@@ -65,7 +65,7 @@ describe('window.__ELM__ on Browser.application', () => {
     expect(msgs[1].time).toBeGreaterThanOrEqual(msgs[0].time)
 
     const after = msgs[0].seq
-    const later = await page.evaluate((after) => window.__ELM__.msgs(undefined, { after }), after)
+    const later = await page.evaluate((after) => window.__VITE_PLUGIN_ELM__.msgs(undefined, { after }), after)
     expect(later.map(({ name }) => name)).toEqual(['UrlRequested', 'UrlChanged'])
   })
 
@@ -73,32 +73,37 @@ describe('window.__ELM__ on Browser.application', () => {
     await open()
     const { page } = example
     await page.getByLabel('Count').click()
-    await page.waitForFunction(() => window.__ELM__.msgs().length === 1)
+    await page.waitForFunction(() => window.__VITE_PLUGIN_ELM__.msgs().length === 1)
     await example.amend('src/Application.elm', 'navigate within the app', 'Replaced Message')
     await page.getByText('Replaced Message').waitFor()
     expect(await navigationType(page)).toBe('navigate')
 
     await page.getByLabel('Count').click()
-    await page.waitForFunction(() => window.__ELM__.model<{ clicks: number }>().clicks === 2)
-    expect(await page.evaluate(() => window.__ELM__.apps().map(({ id }) => id))).toEqual([1])
-    expect(await page.evaluate(() => window.__ELM__.msgs().map(({ name }) => name))).toEqual(['Clicked', 'Clicked'])
+    await page.waitForFunction(() => window.__VITE_PLUGIN_ELM__.model<{ clicks: number }>().clicks === 2)
+    expect(await page.evaluate(() => window.__VITE_PLUGIN_ELM__.apps().map(({ id }) => id))).toEqual([1])
+    expect(await page.evaluate(() => window.__VITE_PLUGIN_ELM__.msgs().map(({ name }) => name))).toEqual([
+      'Clicked',
+      'Clicked',
+    ])
   })
 })
 
-describe('window.__ELM__ on multiple Browser.element', () => {
+describe('window.__VITE_PLUGIN_ELM__ on multiple Browser.element', () => {
   test('tells the apps apart', async () => {
     await example.goto('/elements.html')
     const { page } = example
-    await page.waitForFunction(() => window.__ELM__?.apps().length === 2)
+    await page.waitForFunction(() => window.__VITE_PLUGIN_ELM__?.apps().length === 2)
 
-    expect(await page.evaluate(() => window.__ELM__.apps().map(({ module, file }) => [module, file]))).toEqual([
+    expect(
+      await page.evaluate(() => window.__VITE_PLUGIN_ELM__.apps().map(({ module, file }) => [module, file])),
+    ).toEqual([
       ['Description', '/src/Description.elm'],
       ['AnotherDescription', '/src/Description.elm'],
     ])
-    await expect(page.evaluate(() => window.__ELM__.model())).rejects.toThrow(
+    await expect(page.evaluate(() => window.__VITE_PLUGIN_ELM__.model())).rejects.toThrow(
       'Give the id or the module name of an app. Running: 1 (Description), 2 (AnotherDescription)',
     )
-    expect(await page.evaluate(() => window.__ELM__.model('Description'))).toBeDefined()
+    expect(await page.evaluate(() => window.__VITE_PLUGIN_ELM__.model('Description'))).toBeDefined()
   })
 })
 

@@ -94,9 +94,9 @@ describe('toReadable', () => {
 
 describe('installDevtools', () => {
   const setup = () => {
-    const scope: { __ELM__?: Devtools } = {}
+    const scope: { __VITE_PLUGIN_ELM__?: Devtools } = {}
     const hooks = installDevtools(scope, toReadable)
-    return { devtools: scope.__ELM__!, hooks }
+    return { devtools: scope.__VITE_PLUGIN_ELM__!, hooks }
   }
   const addApp = (hooks: DevtoolsHooks, module: string, model: () => unknown = () => ({})) => {
     const instance = {}
