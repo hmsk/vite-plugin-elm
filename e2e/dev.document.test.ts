@@ -50,6 +50,25 @@ describe('Browser.document', () => {
       expect(await page.getByText("I'm clicked").count()).toBe(0)
     })
 
+    test('tells why it has reloaded the page, after the reload', async () => {
+      const { page } = example
+      const messages: string[] = []
+      page.on('console', (message) => messages.push(message.text()))
+      const reloaded = page.waitForEvent('load')
+      await example.amend('src/Hello.elm', 'through vite-plugin-elm', 'via the plugin')
+      await reloaded
+      await page.getByText('via the plugin').waitFor()
+      await expect
+        .poll(() => messages)
+        .toContain('[vite-plugin-elm] Reloaded the page: Initial state or command of Hello seems to be updated')
+
+      // Only right after the reload
+      messages.length = 0
+      await page.reload()
+      await expect.poll(() => messages).toContain('[vite-plugin-elm] HMR enabled')
+      expect(messages.filter((message) => message.startsWith('[vite-plugin-elm] Reloaded the page'))).toEqual([])
+    })
+
     test('compiles again when elm.json changes, like by `elm install`', async () => {
       const { page } = example
       await page.getByLabel('Clickable').click()
