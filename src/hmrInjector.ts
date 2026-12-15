@@ -49,7 +49,18 @@ if (import.meta.hot) {
   const instances = import.meta.hot.data ? import.meta.hot.data.instances || {} : {}
   let uid = import.meta.hot.data ? import.meta.hot.data.uid || 0 : 0
 
-  if (Object.keys(instances).length === 0) console.log("[vite-plugin-elm] HMR enabled")
+  // Why HMR reloads the page, kept to tell after the reload, as the console is cleared by then
+  const reloadReasonKey = "vite-plugin-elm:reload-reason"
+  let reloadReason = null
+
+  if (Object.keys(instances).length === 0) {
+    console.log("[vite-plugin-elm] HMR enabled")
+    const reason = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(reloadReasonKey) : null
+    if (reason !== null) {
+      sessionStorage.removeItem(reloadReasonKey)
+      console.info("[vite-plugin-elm] Reloaded the page: " + reason)
+    }
+  }
 
   const cancellers = []
   let initializingInstance = null
@@ -61,6 +72,17 @@ if (import.meta.hot) {
   import.meta.hot.accept(${JSON.stringify(dependencies)}, () => { console.log("[vite-plugin-elm] Dependency is updated") })`
       : ''
   }
+
+  const reloadPage = (reason) => {
+    console.log("[vite-plugin-elm] " + reason + ". Refreshes page")
+    reloadReason = reason
+    import.meta.hot.invalidate(reason)
+  }
+
+  // Vite reloads the page unless a module importing this one accepts the update
+  import.meta.hot.on('vite:beforeFullReload', () => {
+    if (reloadReason !== null && typeof sessionStorage !== 'undefined') sessionStorage.setItem(reloadReasonKey, reloadReason)
+  })
 
   import.meta.hot.on('hot-update-dependents', (data) => {
     console.log("[vite-plugin-elm] Request to hot update dependents: " + data.join(", "))
@@ -231,15 +253,14 @@ if (import.meta.hot) {
         elm = noteUrlListeners(instance, () => m.init(args))
       } catch (e) {
         // Nothing is left on the page, as the DOM is cleared and the old instance is stopped
-        console.error("[vite-plugin-elm] Hot-swapping " + instance.path + " failed. Refreshes page", e)
-        import.meta.hot.invalidate("Hot-swapping " + instance.path + " failed: " + e.message)
+        console.error("[vite-plugin-elm] Hot-swapping " + instance.path + " failed", e)
+        reloadPage("Hot-swapping " + instance.path + " failed: " + e.message)
         swappingInstance = null
         return
       }
 
       if (instance.swappedProgram !== instance.program) {
-        console.log("[vite-plugin-elm] The kind of program has changed. Refreshes page")
-        import.meta.hot.invalidate("The kind of program of " + instance.path + " has changed")
+        reloadPage("The kind of program of " + instance.path + " has changed")
         swappingInstance = null
         return
       }
@@ -249,8 +270,7 @@ if (import.meta.hot) {
       const addedPorts = portNames.filter((name) => !instance.portNames.includes(name))
       instance.portNames = portNames
       if (addedPorts.length > 0) {
-        console.log("[vite-plugin-elm] Port is added: " + addedPorts.join(", ") + ". Refreshes page")
-        import.meta.hot.invalidate("Ports are added to " + instance.path + ": " + addedPorts.join(", "))
+        reloadPage("Ports are added to " + instance.path + ": " + addedPorts.join(", "))
         swappingInstance = null
         return
       }
@@ -409,8 +429,7 @@ if (import.meta.hot) {
 
         const initResult = swappingInstance.initResult
         if (!equalIgnoringFunctions(appModel(newModel), initResult.model) || !equalIgnoringFunctions(initialStateTuple.b, initResult.cmd)) {
-          console.log("[vite-plugin-elm] Initial state or command seems to be updated. Refreshes page")
-          import.meta.hot.invalidate("Initial state or command of " + swappingInstance.path + " seems to be updated")
+          reloadPage("Initial state or command of " + swappingInstance.path + " seems to be updated")
           // Until the page reloads, show what the new init gives rather than the kept state, which may not fit the new code
           initialStateTuple.b = elmSymbol("elm$core$Platform$Cmd$none")
           return initialStateTuple
