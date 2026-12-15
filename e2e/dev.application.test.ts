@@ -112,6 +112,26 @@ describe('Browser.application', () => {
       expect(await popstateListeners(page)).toBe(1)
     })
 
+    test('sorts with the Order values kept in the state through HMR', async () => {
+      const { page } = example
+      // The state keeps LT and GT, which the function to sort with gives back
+      const reloaded = page.waitForEvent('load')
+      await example.amend('src/Application.elm', [
+        ['    , clicks : Int\n', '    , clicks : Int\n    , ascending : ( Order, Order )\n'],
+        ['{ key = key, url = url, clicks = 0 }', '{ key = key, url = url, clicks = 0, ascending = ( LT, GT ) }'],
+        [
+          ', p [] [ text ("Fragment: " ++ Maybe.withDefault "none" model.url.fragment) ]',
+          ', p [] [ text ("Fragment: " ++ Maybe.withDefault "none" model.url.fragment) ]\n        , p [] [ text ("Sorted: " ++ String.join "," (List.map String.fromInt (List.sortWith (\\a b -> if a < b then Tuple.first model.ascending else if a > b then Tuple.second model.ascending else EQ) [ 3, 1, 2 ]))) ]',
+        ],
+      ])
+      await reloaded
+      await page.getByText('Sorted: 1,2,3').waitFor()
+
+      await example.amend('src/Application.elm', 'navigate within the app', 'Replaced Message')
+      await page.getByText('Replaced Message').waitFor()
+      expect(await page.getByText('Sorted: 1,2,3').count()).toBe(1)
+    })
+
     test('keeps the app working while a compile error is shown, then performs HMR for the fix', async () => {
       const { page } = example
       await page.getByLabel('Count').click()

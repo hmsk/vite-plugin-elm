@@ -36,6 +36,17 @@ describe('injectHMR', () => {
     expect(() => parseModule(injected)).not.toThrow()
   })
 
+  it.each(['$elm$core$Basics$', 'elm$core$Basics$'])(
+    'tells Order values by their tags in List.sortWith (%s)',
+    (basics) => {
+      const sortWith = `return ord === ${basics}EQ ? 0 : ord === ${basics}LT ? -1 : 1;`
+      const injected = injectHMR(`${compiled}\n${sortWith}`, [])
+
+      expect(injected).not.toContain(sortWith)
+      expect(injected).toContain(`return ord.$ === ${basics}EQ.$ ? 0 : ord.$ === ${basics}LT.$ ? -1 : 1;`)
+    },
+  )
+
   it('emits valid code for paths which need escaping', () => {
     const injected = injectHMR(compiled, ['\\src\\Message.elm', "/src/It's.elm", '/src/"Quoted".elm'])
 

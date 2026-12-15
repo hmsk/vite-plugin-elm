@@ -524,8 +524,16 @@ const hotFixForElmHotNavKey = (esm: string): string => {
     : esm
 }
 
+// An Order kept in the state from before HMR is LT, EQ or GT of the old code, which List.sortWith of the new code
+// takes for GT, as it tells them by identity. Tell them by their tags instead
+const hotFixForOrderOfOldCode = (esm: string): string =>
+  esm.replace(
+    /ord === (\$?elm\$core\$Basics\$)EQ \? 0 : ord === \1LT \? -1 : 1;/,
+    (_, basics) => `ord.$ === ${basics}EQ.$ ? 0 : ord.$ === ${basics}LT.$ ? -1 : 1;`,
+  )
+
 export const injectHMR = (
   compiledESM: string,
   dependencies: string[],
   { devtools = false }: { devtools?: boolean } = {},
-): string => injectElmHot(hotFixForElmHotNavKey(compiledESM), dependencies, devtools)
+): string => injectElmHot(hotFixForOrderOfOldCode(hotFixForElmHotNavKey(compiledESM)), dependencies, devtools)
