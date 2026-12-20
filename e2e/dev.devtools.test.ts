@@ -140,6 +140,7 @@ describe('report of compile errors', () => {
 
     await example.amend('src/Application.elm', broken, fine)
     await example.page.locator('vite-error-overlay').waitFor({ state: 'detached' })
-    await expect.poll(read).toBeNull()
+    // Vite takes the overlay away on the update, before it asks for the module, which compiles then
+    await expect.poll(read, { timeout: 10_000 }).toBeNull()
   })
 })

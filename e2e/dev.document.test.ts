@@ -69,6 +69,33 @@ describe('Browser.document', () => {
       expect(messages.filter((message) => message.startsWith('[vite-plugin-elm] Reloaded the page'))).toEqual([])
     })
 
+    test('tells what every load and swap does at the debug level, and why it reloads above that', async () => {
+      const { page } = example
+      const messages: [type: string, text: string][] = []
+      page.on('console', (message) => {
+        if (message.text().startsWith('[vite-plugin-elm]')) messages.push([message.type(), message.text()])
+      })
+      await page.reload()
+      await page.getByLabel('Clickable').click()
+      await example.amend('src/Hello.elm', 'See Browser.element sample', 'Replaced Message')
+      await page.getByText('Replaced Message').waitFor()
+      expect(messages).toEqual([
+        ['debug', '[vite-plugin-elm] HMR enabled'],
+        ['debug', '[vite-plugin-elm] Hot-swapping module: Hello'],
+      ])
+
+      messages.length = 0
+      const reloaded = page.waitForEvent('load')
+      await example.amend('src/Hello.elm', 'through vite-plugin-elm', 'via the plugin')
+      await reloaded
+      const reason = 'Initial state or command of Hello seems to be updated'
+      await expect.poll(() => messages).toContainEqual(['info', `[vite-plugin-elm] Reloaded the page: ${reason}`])
+      expect(messages.filter(([type]) => type !== 'debug')).toEqual([
+        ['log', `[vite-plugin-elm] ${reason}. Refreshes page`],
+        ['info', `[vite-plugin-elm] Reloaded the page: ${reason}`],
+      ])
+    })
+
     test('compiles again when elm.json changes, like by `elm install`', async () => {
       const { page } = example
       await page.getByLabel('Clickable').click()

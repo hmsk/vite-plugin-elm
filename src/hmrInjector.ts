@@ -49,12 +49,15 @@ if (import.meta.hot) {
   const instances = import.meta.hot.data ? import.meta.hot.data.instances || {} : {}
   let uid = import.meta.hot.data ? import.meta.hot.data.uid || 0 : 0
 
+  // What every load and swap does goes to console.debug, which browsers hide by default, as Vite's own does.
+  // Then what's left in the console is what differs: why the page reloads, a removed port or module, and errors
+
   // Why HMR reloads the page, kept to tell after the reload, as the console is cleared by then
   const reloadReasonKey = "vite-plugin-elm:reload-reason"
   let reloadReason = null
 
   if (Object.keys(instances).length === 0) {
-    console.log("[vite-plugin-elm] HMR enabled")
+    console.debug("[vite-plugin-elm] HMR enabled")
     const reason = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(reloadReasonKey) : null
     if (reason !== null) {
       sessionStorage.removeItem(reloadReasonKey)
@@ -69,7 +72,7 @@ if (import.meta.hot) {
   import.meta.hot.accept()${
     dependencies.length > 0
       ? `
-  import.meta.hot.accept(${JSON.stringify(dependencies)}, () => { console.log("[vite-plugin-elm] Dependency is updated") })`
+  import.meta.hot.accept(${JSON.stringify(dependencies)}, () => { console.debug("[vite-plugin-elm] Dependency is updated") })`
       : ''
   }
 
@@ -85,7 +88,7 @@ if (import.meta.hot) {
   })
 
   import.meta.hot.on('hot-update-dependents', (data) => {
-    console.log("[vite-plugin-elm] Request to hot update dependents: " + data.join(", "))
+    console.debug("[vite-plugin-elm] Request to hot update dependents: " + data.join(", "))
   })
 
   import.meta.hot.dispose((data) => {
@@ -97,7 +100,7 @@ if (import.meta.hot) {
       _Scheduler_binding = () => _Scheduler_fail(new Error("[vite-plugin-elm] Inactive Elm instance."))
 
       if (cancellers.length) {
-        console.log("[vite-plugin-elm] Killing " + cancellers.length + " running processes...")
+        console.debug("[vite-plugin-elm] Killing " + cancellers.length + " running processes...")
         try {
           cancellers.forEach((cancel) => { cancel() })
         } catch (e) {
@@ -228,7 +231,7 @@ if (import.meta.hot) {
   }
 
   const swap = (Elm, instance) => {
-    console.log("[vite-plugin-elm] Hot-swapping module:", instance.path)
+    console.debug("[vite-plugin-elm] Hot-swapping module:", instance.path)
     swappingInstance = instance
 
     const containerNode = instance.domNode
@@ -279,7 +282,7 @@ if (import.meta.hot) {
         if (portName in elm.ports && 'subscribe' in elm.ports[portName]) {
           const handlers = instance.portSubscribes[portName]
           if (!handlers.length) return
-          console.log("[vite-plugin-elm] Reconnect", handlers.length + " handlers(s) to port '" + portName + "' (" + instance.path + ").")
+          console.debug("[vite-plugin-elm] Reconnect", handlers.length + " handler(s) to port '" + portName + "' (" + instance.path + ").")
           handlers.forEach(elm.ports[portName].subscribe)
         } else {
           delete instance.portSubscribes[portName]
@@ -289,7 +292,7 @@ if (import.meta.hot) {
 
       Object.keys(instance.portSends).forEach((portName) => {
         if (portName in elm.ports && 'send' in elm.ports[portName]) {
-          console.log("[vite-plugin-elm] Replace old port send with the new send")
+          console.debug("[vite-plugin-elm] Replace old port send with the new send")
           instance.portSends[portName] = elm.ports[portName].send
         } else {
           delete instance.portSends[portName]
@@ -313,7 +316,7 @@ if (import.meta.hot) {
           const unsubscribe = port.unsubscribe
           elm.ports[portName] = Object.assign(port, {
             subscribe: (handler) => {
-              console.log("[vite-plugin-elm] ports.", portName + ".subscribe called")
+              console.debug("[vite-plugin-elm] ports.", portName + ".subscribe called")
               if (!portSubscribes[portName]) {
                 portSubscribes[portName] = [handler]
               } else {
@@ -322,7 +325,7 @@ if (import.meta.hot) {
               return subscribe.call(port, handler)
             },
             unsubscribe: (handler) => {
-              console.log("[vite-plugin-elm] ports.", portName + ".unsubscribe called.")
+              console.debug("[vite-plugin-elm] ports.", portName + ".unsubscribe called.")
               const list = portSubscribes[portName]
               if (list && list.indexOf(handler) !== -1) {
                 list.splice(list.lastIndexOf(handler), 1)
