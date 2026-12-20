@@ -72,6 +72,10 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       })
 
       if (modulesToCompile.length > 0) {
+        // Vite takes a compilation that is running as outdated only when the file of its own module changes. Tell it so
+        // for a change of another file that the module compiles with, or it would keep the result of what the file
+        // was before, and give that to the request that this update brings
+        for (const module of modulesToCompile) this.environment.moduleGraph.invalidateModule(module)
         this.environment.hot.send({
           type: 'custom',
           event: 'hot-update-dependents',

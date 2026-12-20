@@ -8,6 +8,8 @@ export default defineConfig(({ command }) => {
   const elmPlugin = () =>
     plugin({
       ...(command === 'build' && !!process.env.EOL2 ? { postprocess: (compiled) => transform(compiled, true) } : {}),
+      // The e2e tests run an elm that takes longer
+      ...(process.env.PATH_TO_ELM ? { pathToElm: process.env.PATH_TO_ELM } : {}),
       // The e2e tests name Msgs to leave out of `window.__VITE_PLUGIN_ELM__.msgs()`
       ...(process.env.IGNORE_MSGS ? { devtools: { ignoreMsgs: process.env.IGNORE_MSGS.split(',') } } : {}),
     })
