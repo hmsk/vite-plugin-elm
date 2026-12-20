@@ -15,7 +15,7 @@ describe('on the dev server', () => {
         debug: true,
         optimize: false,
       },
-      devtools: true,
+      devtools: { ignoreMsgs: [] },
     })
   })
 
@@ -26,7 +26,7 @@ describe('on the dev server', () => {
         debug: false,
         optimize: true,
       },
-      devtools: true,
+      devtools: { ignoreMsgs: [] },
     })
   })
 
@@ -38,7 +38,7 @@ describe('on the dev server', () => {
         optimize: false,
         pathToElm: 'lamdera',
       },
-      devtools: true,
+      devtools: { ignoreMsgs: [] },
     })
   })
 
@@ -56,7 +56,7 @@ describe('on the dev server', () => {
       compilerOptions: {
         compile: expect.any(Function),
       },
-      devtools: true,
+      devtools: { ignoreMsgs: [] },
     })
   })
 
@@ -66,7 +66,7 @@ describe('on the dev server', () => {
       isBuild: false,
       compilerOptions: { debug: true, optimize: false },
       postprocess,
-      devtools: true,
+      devtools: { ignoreMsgs: [] },
     })
   })
 
@@ -78,6 +78,16 @@ describe('on the dev server', () => {
 
   it('turns devtools off as given', () => {
     expect(parseOptions({ devtools: false }, false).devtools).toBe(false)
+  })
+
+  it('keeps devtools on with the Msgs to ignore', () => {
+    expect(parseOptions({ devtools: {} }, false).devtools).toEqual({ ignoreMsgs: [] })
+    expect(parseOptions({ devtools: { ignoreMsgs: ['Tick'] } }, false).devtools).toEqual({ ignoreMsgs: ['Tick'] })
+  })
+
+  it('tells what ignoreMsgs takes', () => {
+    // @ts-expect-error names in an array
+    expect(() => parseOptions({ devtools: { ignoreMsgs: 'Tick' } }, false)).toThrow(/takes an array of the names/)
   })
 
   it('tells how to migrate from nodeElmCompilerOptions', () => {
@@ -94,7 +104,7 @@ describe('in vite build', () => {
         debug: false,
         optimize: true,
       },
-      devtools: true,
+      devtools: { ignoreMsgs: [] },
     })
   })
 
@@ -105,7 +115,7 @@ describe('in vite build', () => {
         debug: true,
         optimize: false,
       },
-      devtools: true,
+      devtools: { ignoreMsgs: [] },
     })
   })
 
@@ -116,7 +126,7 @@ describe('in vite build', () => {
         debug: true,
         optimize: false,
       },
-      devtools: true,
+      devtools: { ignoreMsgs: [] },
     })
   })
 })

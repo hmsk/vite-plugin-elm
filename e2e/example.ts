@@ -72,10 +72,10 @@ const build = async (dir: string, env?: Record<string, string>) => {
   }
 }
 
-const serve = async (dir: string, command: 'dev' | 'preview') => {
+const serve = async (dir: string, command: 'dev' | 'preview', env?: Record<string, string>) => {
   const port = await freePort()
   const args = ['--port', String(port), '--strictPort', '--host', '127.0.0.1']
-  const process = vite(dir, command === 'dev' ? args : ['preview', ...args])
+  const process = vite(dir, command === 'dev' ? args : ['preview', ...args], env)
   const url = `http://127.0.0.1:${port}`
   const deadline = Date.now() + 30_000
   while (Date.now() < deadline) {
@@ -95,7 +95,7 @@ const serve = async (dir: string, command: 'dev' | 'preview') => {
 
 interface Options {
   command: 'dev' | 'preview'
-  // Environment variables for `vite build`
+  // Environment variables for Vite, which the example's vite.config.ts reads
   env?: Record<string, string>
 }
 
@@ -118,7 +118,7 @@ export const useExample = ({ command, env }: Options) => {
     if (command === 'preview') {
       await build(dir, env)
     }
-    server = await serve(dir, command)
+    server = await serve(dir, command, env)
     browser = await chromium.launch()
   })
 

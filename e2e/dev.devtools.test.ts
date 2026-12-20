@@ -107,6 +107,31 @@ describe('window.__VITE_PLUGIN_ELM__ on multiple Browser.element', () => {
   })
 })
 
+describe('window.__VITE_PLUGIN_ELM__ with devtools.ignoreMsgs', () => {
+  const example = useExample({ command: 'dev', env: { IGNORE_MSGS: 'UrlRequested,UrlChanged' } })
+
+  test('leaves the named Msgs out of the record', async () => {
+    await example.goto('/application.html')
+    const { page } = example
+    await ready(page)
+    await page.getByLabel('Count').click()
+    await page.getByText('Move').click()
+    await page.getByLabel('Count').click()
+    await page.waitForFunction(() => window.__VITE_PLUGIN_ELM__.msgs().length === 2)
+
+    const msgs = await page.evaluate(() => window.__VITE_PLUGIN_ELM__.msgs())
+    expect(msgs.map(({ name, seq }) => [name, seq])).toEqual([
+      ['Clicked', 1],
+      ['Clicked', 2],
+    ])
+    // They reach update all the same
+    expect(await page.evaluate(() => window.__VITE_PLUGIN_ELM__.model())).toMatchObject({
+      url: { fragment: { $: 'Just', args: ['moved'] } },
+      clicks: 2,
+    })
+  })
+})
+
 describe('report of compile errors', () => {
   const read = () =>
     readFile(example.path('elm-stuff/vite-plugin-elm/report.json'), 'utf8').then(

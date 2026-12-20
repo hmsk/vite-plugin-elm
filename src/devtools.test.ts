@@ -1,6 +1,6 @@
 import { describe, expect, it, test } from 'vitest'
 
-import { installDevtools, toReadable, type Devtools, type DevtoolsHooks } from './devtools.js'
+import { installDevtools, toReadable, type Devtools, type DevtoolsHooks, type DevtoolsOptions } from './devtools.js'
 
 // Elm values as Elm 0.19 compiles them without --optimize
 const list = (...items: unknown[]) =>
@@ -93,9 +93,9 @@ describe('toReadable', () => {
 })
 
 describe('installDevtools', () => {
-  const setup = () => {
+  const setup = (options?: DevtoolsOptions) => {
     const scope: { __VITE_PLUGIN_ELM__?: Devtools } = {}
-    const hooks = installDevtools(scope, toReadable)
+    const hooks = installDevtools(scope, toReadable, options)
     return { devtools: scope.__VITE_PLUGIN_ELM__!, hooks }
   }
   const addApp = (hooks: DevtoolsHooks, module: string, model: () => unknown = () => ({})) => {
@@ -163,6 +163,23 @@ describe('installDevtools', () => {
     const msgs = devtools.msgs()
     expect(msgs).toHaveLength(1000)
     expect(msgs[0].msg).toEqual({ $: 'Tick', args: [5] })
+  })
+
+  it('leaves out the Msgs to ignore, so they take no room of the latest 1000', () => {
+    const { devtools, hooks } = setup({ ignoreMsgs: ['Tick', 'GotLayout'] })
+    const main = addApp(hooks, 'Main')
+    hooks.record(main, { $: 'Clicked' })
+    for (let i = 0; i < 1005; i++) {
+      hooks.record(main, { $: 'Tick', a: i })
+      hooks.record(main, { $: 'GotLayout', a: { width: i } })
+    }
+    hooks.record(main, { $: 'GotPage', a: { $: 'Tick' } })
+    hooks.record(main, 'Tick')
+
+    const msgs = devtools.msgs()
+    expect(msgs.map(({ name }) => name)).toEqual(['Clicked', 'GotPage', null])
+    // Without a gap for those left out
+    expect(msgs.map(({ seq }) => seq)).toEqual([1, 2, 3])
   })
 
   it('forgets a removed app', () => {
