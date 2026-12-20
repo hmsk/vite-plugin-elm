@@ -108,6 +108,17 @@ describe.each<{ name: string; env: Record<string, string> }>([
     }
   })
 
+  test('writes that the modules compiled', async () => {
+    const { compilations } = JSON.parse(await readFile(example.path('elm-stuff/vite-plugin-elm/status.json'), 'utf8'))
+    expect(compilations).toContainEqual({ targets: ['src/Application.elm'], ok: true, at: expect.any(String) })
+    expect(compilations).toContainEqual({
+      targets: ['src/Description.elm', 'src/AnotherDescription.elm'],
+      ok: true,
+      at: expect.any(String),
+    })
+    expect(compilations.every(({ ok }: { ok: boolean }) => ok)).toBe(true)
+  })
+
   describe('raw loading', () => {
     test('importing with ?raw is not blocked by the plugin', async () => {
       await example.goto('/raw')

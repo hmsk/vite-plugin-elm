@@ -233,6 +233,14 @@ While compiling fails, `elm-stuff/vite-plugin-elm/report.json` next to `elm.json
 }
 ```
 
+With no report, either everything compiled or nothing has compiled yet: the dev server compiles a module only when a page asks for it. `status.json` in the same directory tells them apart. It stays, and has how the last compilation of each set of main files went (`ok`) and when it finished (`at`). Your edit is compiled once `at` is later than the edit.
+
+```json
+{
+  "compilations": [{ "targets": ["src/Main.elm"], "ok": true, "at": "2026-12-20T05:09:26.542Z" }]
+}
+```
+
 ## Options
 
 ### `debug` (Default: `true` on the dev server, `false` in `vite build`)
@@ -267,7 +275,7 @@ When set to `true`, it optimizes the build and prohibits the usage of Debug Elm 
 
 ### `devtools` (Default: `true`)
 
-[`window.__VITE_PLUGIN_ELM__`](#inspecting-running-apps) on the dev server, and [the report of compile errors](#report-of-compile-errors) in a file. Neither reaches what `vite build` outputs. To turn them off:
+[`window.__VITE_PLUGIN_ELM__`](#inspecting-running-apps) on the dev server, and [the report of compile errors and the status of compilations](#report-of-compile-errors) in files. None of them reaches what `vite build` outputs. To turn them off:
 
 ```ts
 elmPlugin({ devtools: false })

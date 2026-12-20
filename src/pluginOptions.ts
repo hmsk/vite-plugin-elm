@@ -9,7 +9,8 @@ export interface InputOptions {
   compiler?: CustomCompiler
   // Transforms the compiled JavaScript before the plugin turns it into an ES module, e.g. with elm-optimize-level-2
   postprocess?: Postprocess
-  // `window.__VITE_PLUGIN_ELM__` on the dev server, and compile errors in elm-stuff/vite-plugin-elm/report.json.
+  // `window.__VITE_PLUGIN_ELM__` on the dev server, and compile errors in elm-stuff/vite-plugin-elm/report.json with
+  // the status of compilations in status.json next to it.
   // An object keeps them on, and sets what `msgs()` records
   devtools?: boolean | Partial<DevtoolsOptions>
 }

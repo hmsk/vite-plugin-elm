@@ -9,6 +9,7 @@ import { injectHMR } from './hmrInjector.js'
 import { acquireLock } from './mutex.js'
 import { parseOptions, type InputOptions, type ParsedOptions } from './pluginOptions.js'
 import { updateReport } from './report.js'
+import { updateStatus } from './status.js'
 
 const trimDebugMessage = (code: string): string => code.replace(/(console\.warn\('Compiled in DEBUG mode)/, '// $1')
 const viteProjectPath = (dependency: string) => `/${relative(process.cwd(), dependency)}`
@@ -144,9 +145,14 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       const [elmJsonDir] = elmJsonDirs
       const report = (error?: unknown) =>
         options.devtools && elmJsonDir
-          ? updateReport(elmJsonDir, targets, error).catch((e) =>
-              this.warn(`Failed to update the report of compile errors: ${e}`),
-            )
+          ? Promise.all([
+              updateReport(elmJsonDir, targets, error).catch((e) =>
+                this.warn(`Failed to update the report of compile errors: ${e}`),
+              ),
+              updateStatus(elmJsonDir, targets, error === undefined).catch((e) =>
+                this.warn(`Failed to update the status of compilations: ${e}`),
+              ),
+            ])
           : undefined
 
       const releaseLock = await acquireLock()

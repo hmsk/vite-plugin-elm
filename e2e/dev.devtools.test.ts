@@ -291,3 +291,37 @@ describe('report of compile errors', () => {
     await expect.poll(read, { timeout: 10_000 }).toBeNull()
   })
 })
+
+describe('status of compilations', () => {
+  const read = async (): Promise<{ targets: string[]; ok: boolean; at: string } | undefined> => {
+    const content = await readFile(example.path('elm-stuff/vite-plugin-elm/status.json'), 'utf8')
+    return JSON.parse(content).compilations.find(
+      ({ targets }: { targets: string[] }) => targets.join() === 'src/Application.elm',
+    )
+  }
+  // Whether it compiled or failed after the time, or null while it hasn't compiled since
+  const compiledSince = (time: number) => async () => {
+    const compilation = await read().catch(() => undefined)
+    return compilation && Date.parse(compilation.at) >= time ? compilation.ok : null
+  }
+
+  test('tells whether a module compiled, and when', async () => {
+    await example.goto('/application.html')
+    await ready(example.page)
+    const compiled = await read()
+    expect(compiled).toMatchObject({ targets: ['src/Application.elm'], ok: true })
+    expect(new Date(compiled!.at).toISOString()).toBe(compiled!.at)
+    expect(Date.parse(compiled!.at)).toBeLessThanOrEqual(Date.now())
+
+    const fine = '"Clicked " ++ String.fromInt model.clicks'
+    const broken = '"Clicked " ++ model.clicks'
+    const broke = Date.now()
+    expect(await compiledSince(broke)()).toBeNull()
+    await example.amend('src/Application.elm', fine, broken)
+    await expect.poll(compiledSince(broke), { timeout: 10_000 }).toBe(false)
+
+    const fixed = Date.now()
+    await example.amend('src/Application.elm', broken, fine)
+    await expect.poll(compiledSince(fixed), { timeout: 10_000 }).toBe(true)
+  })
+})
