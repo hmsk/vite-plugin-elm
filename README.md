@@ -77,6 +77,29 @@ const app = Elm.Hello.init({ node: document.getElementById('root') })
 app.ports.sendMessage.subscribe((message: string) => console.log(message))
 ```
 
+In JavaScript checked by TypeScript (`checkJs`), annotate with JSDoc. Without it, the callback gets `unknown`, which can't be destructured:
+
+```js
+app.ports.passkeyOut.subscribe(
+  /** @param {{ ceremony: 'create' | 'get', options: unknown }} value */
+  async ({ ceremony, options }) => {
+    // ...
+  },
+)
+```
+
+Programs and ports are looked up by their names, which the types can't know. So with [`noUncheckedIndexedAccess`](https://www.typescriptlang.org/tsconfig/#noUncheckedIndexedAccess), `Elm.Hello` and each of `app.ports` may be `undefined`, as that option is meant to tell. Assert that they are there with `!`, or with `?.` in JavaScript:
+
+```ts
+const app = Elm.Hello!.init({ node: document.getElementById('root') })
+app.ports.sendMessage!.subscribe((message: string) => console.log(message))
+```
+
+```js
+const app = Elm.Hello?.init({ node: document.getElementById('root') })
+app?.ports.sendMessage?.subscribe(/** @param {string} message */ (message) => console.log(message))
+```
+
 ### Supported versions
 
 | vite-plugin-elm | Vite         | Elm              | Node.js                       |
