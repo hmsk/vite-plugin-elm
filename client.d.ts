@@ -31,3 +31,29 @@ declare module '*.elm' {
 
   export const Elm: ElmNamespace
 }
+
+declare module '*.elm?element' {
+  /** A port of a running Elm program, the same as `app.ports` of `init` gives */
+  interface ElmPort {
+    send(value: unknown): void
+    subscribe<T = unknown>(callback: (value: T) => void): void
+    unsubscribe<T = unknown>(callback: (value: T) => void): void
+  }
+
+  /**
+   * A custom element running the program of the imported file, to give `customElements.define`. Its attributes are
+   * the flags, and the port `attributeChanged` gets their changes. What other ports send, it dispatches as events
+   */
+  export default class ElmElement extends HTMLElement {
+    /** Attributes to watch and pass as flags, which a subclass may declare. By default, all attributes */
+    static observedAttributes?: string[]
+    /** Ports of the running program, once the element has connected */
+    readonly ports: Record<string, ElmPort> | undefined
+    /** Where the program renders, the element itself by default. Return e.g. `this.attachShadow({ mode: 'open' })` */
+    createRenderRoot(): HTMLElement | ShadowRoot
+    /** What init gets, the attributes by default */
+    flags(): unknown
+    connectedCallback(): void
+    attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void
+  }
+}

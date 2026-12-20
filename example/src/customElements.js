@@ -1,10 +1,18 @@
-// Defines <elm-counter> of Counter.elm, without code
-import './Counter.elm?element=elm-counter'
-import { defineElement } from 'vite-plugin-elm/element'
-import { Elm } from './Counter.elm'
+import Counter from './Counter.elm?element'
 
-// Or define one with options
-defineElement('shadow-counter', Elm.Counter, { attributes: ['label', 'count'], shadow: true })
+customElements.define('elm-counter', Counter)
+
+// A subclass may watch only some attributes, render into a shadow root, or give other flags
+customElements.define(
+  'shadow-counter',
+  class extends Counter {
+    static observedAttributes = ['label', 'count']
+
+    createRenderRoot() {
+      return this.attachShadow({ mode: 'open' })
+    }
+  },
+)
 
 // Elm sends through the port `countChanged`, which the element dispatches as an event
 document.addEventListener('countChanged', (event) => {

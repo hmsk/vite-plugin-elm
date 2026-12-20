@@ -1,4 +1,4 @@
-// Runs in the browser: defines a custom element rendering an Elm program, e.g. `defineElement('my-counter', Elm.Counter)`
+// Runs in the browser: the class of a custom element that `import Counter from './Counter.elm?element'` gives
 
 interface ElmPort {
   send?(value: unknown): void
@@ -14,64 +14,65 @@ export interface ElmProgram {
   init(options: { node?: Element; flags?: unknown }): ElmApp
 }
 
-export interface ElementOptions {
-  /**
-   * Attributes to give init as flags, and to send to the `attributeChanged` port on changing. Flags have each of them,
-   * null when missing. By default, all attributes the element has on connecting, and changes of any attribute
-   */
-  attributes?: string[]
-  /** Renders into an open shadow root instead of the element itself, which keeps styles of the page out */
-  shadow?: boolean
-  /** What to give init as flags, instead of the attributes */
-  flags?: (element: HTMLElement) => unknown
-}
-
-/** A custom element by `defineElement` */
+/** A custom element by `toCustomElement`, which `client.d.ts` types for `?element` */
 export interface ElmElement extends HTMLElement {
-  /** Ports of the running program, once the element has connected */
   readonly ports: Record<string, ElmPort> | undefined
+  createRenderRoot(): HTMLElement | ShadowRoot
+  flags(): unknown
+  connectedCallback(): void
+  attributeChangedCallback(attributeName: string): void
 }
 
 // Elm records have no dashes: `data-max-count` is `dataMaxCount`
 const camelize = (name: string) => name.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase())
 
+// There is no HTMLElement in SSR or Web Workers, where importing should work anyway
+const Base: typeof HTMLElement = typeof HTMLElement === 'undefined' ? (class {} as typeof HTMLElement) : HTMLElement
+
 /**
- * Defines a custom element which runs the program when it connects. The program gets the attributes as flags, and
- * changes of them through `port attributeChanged : ({ name : String, value : Maybe String } -> msg) -> Sub msg` if it
- * has. What the program sends through other ports, the element dispatches as `CustomEvent`s of the same names.
+ * A custom element which runs the program when it connects. The program gets the attributes as flags, and changes of
+ * them through `port attributeChanged : ({ name : String, value : Maybe String } -> msg) -> Sub msg` if it has. What
+ * the program sends through other ports, the element dispatches as `CustomEvent`s of the same names.
+ * Subclasses may declare `observedAttributes` to watch and pass only those, or override `createRenderRoot` and `flags`.
  */
-export const defineElement = (name: string, program: ElmProgram, options: ElementOptions = {}): void => {
-  // Nothing to define in SSR or Web Workers
-  if (typeof customElements === 'undefined') return
-  // The module defining it may run again on HMR. Then the program runs the new code anyway
-  if (customElements.get(name)) return
-
-  const { attributes, shadow = false, flags } = options
-
-  class ElmCustomElement extends HTMLElement implements ElmElement {
-    static observedAttributes = attributes ?? []
+export const toCustomElement = (program: ElmProgram): new () => ElmElement =>
+  class extends Base implements ElmElement {
     #app: ElmApp | undefined
 
+    /** Ports of the running program, once the element has connected */
     get ports() {
       return this.#app?.ports
+    }
+
+    /** Where the program renders: the element itself, unless a subclass returns e.g. a shadow root */
+    createRenderRoot(): HTMLElement | ShadowRoot {
+      return this
+    }
+
+    /** What init gets: the observed attributes, null when missing, or else all the attributes the element has */
+    flags(): unknown {
+      const names = this.#observedAttributes() ?? this.getAttributeNames()
+      return Object.fromEntries(
+        names.map((attributeName) => [camelize(attributeName), this.getAttribute(attributeName)]),
+      )
     }
 
     connectedCallback() {
       // Moving the element connects it again, while Elm keeps rendering in it
       if (this.#app) return
 
-      const root = shadow ? (this.shadowRoot ?? this.attachShadow({ mode: 'open' })) : this
       // Elm replaces the node it is given
       const node = document.createElement('div')
-      root.appendChild(node)
-      this.#app = program.init({ node, flags: flags ? flags(this) : this.#attributeFlags() })
+      this.createRenderRoot().appendChild(node)
+      this.#app = program.init({ node, flags: this.flags() })
 
       for (const [portName, port] of Object.entries(this.#app.ports ?? {})) {
         port.subscribe?.((detail) => {
           this.dispatchEvent(new CustomEvent(portName, { detail, bubbles: true, composed: true }))
         })
       }
-      if (!attributes) {
+      // Without observedAttributes, the browser doesn't call attributeChangedCallback
+      if (!this.#observedAttributes()) {
         new MutationObserver((records) => {
           for (const { attributeName } of records) if (attributeName) this.#sendAttribute(attributeName)
         }).observe(this, { attributes: true })
@@ -82,11 +83,8 @@ export const defineElement = (name: string, program: ElmProgram, options: Elemen
       this.#sendAttribute(attributeName)
     }
 
-    #attributeFlags() {
-      const names = attributes ?? this.getAttributeNames()
-      return Object.fromEntries(
-        names.map((attributeName) => [camelize(attributeName), this.getAttribute(attributeName)]),
-      )
+    #observedAttributes() {
+      return (this.constructor as { observedAttributes?: string[] }).observedAttributes
     }
 
     #sendAttribute(attributeName: string) {
@@ -97,6 +95,3 @@ export const defineElement = (name: string, program: ElmProgram, options: Elemen
       })
     }
   }
-
-  customElements.define(name, ElmCustomElement)
-}

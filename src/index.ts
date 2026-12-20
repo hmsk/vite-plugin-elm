@@ -19,25 +19,24 @@ const parseImportId = (id: string) => {
   const pathname = parsedId.pathname
   const valid = pathname.endsWith('.elm') && !parsedId.searchParams.has('raw')
   const withParams = parsedId.searchParams.getAll('with')
-  const elementName = parsedId.searchParams.get('element')
+  const isElement = parsedId.searchParams.has('element')
 
   return {
     valid,
     pathname,
     withParams,
-    elementName,
+    isElement,
   }
 }
 
-// `?element=my-counter` defines a custom element of the main module, with the runtime users may import themselves
+// `?element` exports the class of a custom element running the main module, with the runtime made for that
 const elementRuntime = 'vite-plugin-elm/element'
-const defineElement = (pathname: string, elementName: string): string => {
-  if (!elementName) throw new Error(`?element= needs the name of a custom element to define, e.g. ?element=my-counter`)
+const exportCustomElement = (pathname: string): string => {
   const moduleName = parseModuleName(readFileSync(pathname, 'utf8'))
   if (!moduleName) throw new Error(`Could not read the module name of ${viteProjectPath(pathname)}`)
   return `
-import { defineElement as __vitePluginElmDefineElement } from ${JSON.stringify(elementRuntime)}
-__vitePluginElmDefineElement(${JSON.stringify(elementName)}, Elm.${moduleName})
+import { toCustomElement as __vitePluginElmToCustomElement } from ${JSON.stringify(elementRuntime)}
+export default __vitePluginElmToCustomElement(Elm.${moduleName})
 `
 }
 
@@ -106,9 +105,9 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       }
     },
     async load(id) {
-      const { valid, pathname, withParams, elementName } = parseImportId(id)
+      const { valid, pathname, withParams, isElement } = parseImportId(id)
       if (!valid) return
-      const elementDefinition = elementName === null ? '' : defineElement(pathname, elementName)
+      const customElement = isElement ? exportCustomElement(pathname) : ''
 
       const accompanies = await Promise.all(
         withParams.map(async (accompany) => {
@@ -171,7 +170,7 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
           ? compiled
           : trimDebugMessage(injectHMR(compiled, dependencies.map(hmrDependencyId), { devtools: options.devtools }))
         return {
-          code: code + elementDefinition,
+          code: code + customElement,
           map: null,
           moduleType: 'js',
         }

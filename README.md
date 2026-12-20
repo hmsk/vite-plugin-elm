@@ -310,33 +310,43 @@ Html.img [ Html.Attributes.src <| VitePluginHelper.asset "/assets/logo.png?inlin
 
 ## Custom elements
 
-Import an Elm file with `?element=` to define a [custom element](https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_custom_elements) of its program:
+Import an Elm file with `?element` to get the class of a [custom element](https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_custom_elements) running its program, and define it with a name:
 
 ```ts
-import './Counter.elm?element=elm-counter'
+import Counter from './Counter.elm?element'
+
+customElements.define('elm-counter', Counter)
 ```
 
 ```html
 <elm-counter label="Apples" count="3"></elm-counter>
 ```
 
-Or define one with `defineElement`, which takes options:
+When an element connects, it runs the program with its attributes as flags, e.g. `{ "label": "Apples", "count": "3" }`. Names with dashes turn into camelCase: `max-count` is `maxCount`. Missing attributes are left out, so decode the flags from a `Json.Decode.Value` to handle that, or declare the attributes in a subclass.
+
+A subclass changes what the element passes and where the program renders:
 
 ```ts
-import { defineElement } from 'vite-plugin-elm/element'
-import { Elm } from './Counter.elm'
+customElements.define(
+  'shadow-counter',
+  class extends Counter {
+    // Only these attributes, each of them in the flags, `null` when missing
+    static observedAttributes = ['label', 'count']
 
-defineElement('elm-counter', Elm.Counter, {
-  // Attributes to pass and watch. By default, all of them
-  attributes: ['label', 'count'],
-  // Render into an open shadow root, which keeps the styles of the page out (Default: false)
-  shadow: true,
-  // What init gets as flags, instead of the attributes
-  // flags: (element) => ({ label: element.getAttribute('label') }),
-})
+    // Render into a shadow root, which keeps the styles of the page out. By default, it's the element itself
+    createRenderRoot() {
+      return this.attachShadow({ mode: 'open' })
+    }
+
+    // What init gets, instead of the attributes
+    flags() {
+      return { label: this.getAttribute('label') ?? 'Count' }
+    }
+  },
+)
 ```
 
-When an element connects, it runs the program with its attributes as flags, e.g. `{ "label": "Apples", "count": "3" }`. Names with dashes turn into camelCase: `max-count` is `maxCount`. A missing attribute is `null` if it's in `attributes`. Without `attributes`, it's left out of the flags, so decode the flags from a `Json.Decode.Value` to handle that.
+A class can be defined only once, so define a subclass, even an empty one, to use the same program under another name.
 
 The element sends later changes of attributes to the port `attributeChanged`, if the program has it:
 
@@ -354,7 +364,7 @@ port countChanged : Int -> Cmd msg
 document.querySelector('elm-counter').addEventListener('countChanged', (event) => console.log(event.detail))
 ```
 
-To send to other ports, use `ports` of the element once it has connected: `element.ports.somePort.send(value)`.
+To send to other ports, use `ports` of the element once it has connected: `element.ports.somePort.send(value)`. For TypeScript, [`vite-plugin-elm/client`](#typescript) types the class as well.
 
 On the dev server, HMR swaps the programs of the elements, as with `init`. Use `Browser.element`, `Browser.sandbox` or `Html` as `main`, since `Browser.document` and `Browser.application` take over the whole page. Elm can't stop a running program, so a program keeps running after its element is removed. An element moved in the page keeps its program.
 

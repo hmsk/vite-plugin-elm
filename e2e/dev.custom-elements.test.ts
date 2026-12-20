@@ -36,6 +36,25 @@ describe('custom elements', () => {
     await page.getByText('Shadow: 7').waitFor()
   })
 
+  test('takes flags a subclass gives', async () => {
+    const { page } = example
+    await page.getByText('Apples: 3').waitFor()
+    // A script on the page, as Vitest would rewrite `import()` in a function to evaluate
+    await page.addScriptTag({
+      type: 'module',
+      content: `
+        import Counter from '/src/Counter.elm?element'
+        customElements.define('flagged-counter', class extends Counter {
+          flags() {
+            return { label: 'Flagged', count: '9' }
+          }
+        })
+        document.body.appendChild(document.createElement('flagged-counter'))
+      `,
+    })
+    await page.getByText('Flagged: 9').waitFor()
+  })
+
   test('runs elements added later', async () => {
     const { page } = example
     await page.getByRole('button', { name: 'Add a counter' }).click()
