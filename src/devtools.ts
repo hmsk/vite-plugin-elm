@@ -16,6 +16,9 @@ export interface RecordedMsg {
   time: number
   // The name of the variant, e.g. `Clicked`, or null if the Msg isn't a custom type
   name: string | null
+  // The names from the outermost variant through the Msgs it wraps, e.g. `['ClapMsg', 'GotMe']` for
+  // `ClapMsg (GotMe (Err Unreachable))`. Empty if the Msg isn't a custom type
+  path: string[]
   msg: unknown
 }
 
@@ -33,7 +36,8 @@ export interface Devtools {
 
 // What the `devtools` option of the plugin gives to the page
 export interface DevtoolsOptions {
-  // Names of the Msg variants to leave out of the record, e.g. `Tick`
+  // Msgs to leave out of the record, by the name of the variant, e.g. `Tick`, or by the path of a wrapped one joined
+  // with dots, e.g. `ClapMsg.Tick`. A name or a path covers the Msgs it wraps
   ignoreMsgs: string[]
 }
 
@@ -158,12 +162,32 @@ export const installDevtools = (
   const ignoredMsgs = new Set(options.ignoreMsgs)
   let lastId = 0
   let lastSeq = 0
-  const apps = new Map<object, App & { model: () => unknown; msgs: { seq: number; time: number; msg: unknown }[] }>()
+  const apps = new Map<
+    object,
+    App & { model: () => unknown; msgs: { seq: number; time: number; path: string[]; msg: unknown }[] }
+  >()
 
-  // The name of the variant, unless the Msg isn't a custom type
-  const nameOf = (msg: unknown) => {
-    const tag = typeof msg === 'object' && msg !== null && '$' in msg ? msg.$ : null
+  const tagOf = (value: unknown) => {
+    const tag = typeof value === 'object' && value !== null && '$' in value ? value.$ : null
     return typeof tag === 'string' ? tag : null
+  }
+  // Lists, tuples, Dict, Set and Array, and the types whose only argument is hardly ever a Msg
+  const isData = (tag: string) =>
+    /^(::|\[\]|#.*|.*_elm_builtin)$/.test(tag) || ['Just', 'Nothing', 'Ok', 'Err', 'Posix'].includes(tag)
+
+  // A variant wraps a Msg and one holds a custom type as data alike, e.g. `ClapMsg Clap.Msg` and `GotTheme Theme`, so
+  // this follows the only argument of a variant while it's a custom type, other than Maybe, Result and Time.Posix
+  const pathOf = (msg: unknown) => {
+    const path: string[] = []
+    for (let value = msg, tag = tagOf(msg); tag !== null;) {
+      path.push(tag)
+      const args = Object.keys(value as object).filter((key) => key !== '$')
+      if (args.length !== 1) break
+      value = (value as Record<string, unknown>)[args[0]]
+      tag = tagOf(value)
+      if (tag !== null && isData(tag)) break
+    }
+    return path
   }
 
   const pick = (app?: number | string) => {
@@ -182,7 +206,7 @@ export const installDevtools = (
     msgs: (app, { after = 0 } = {}) =>
       pick(app)
         .msgs.filter(({ seq }) => seq > after)
-        .map(({ seq, time, msg }) => ({ seq, time, name: nameOf(msg), msg: convert(msg) })),
+        .map(({ seq, time, path, msg }) => ({ seq, time, name: path[0] ?? null, path, msg: convert(msg) })),
   }
 
   const hooks: DevtoolsHooks = {
@@ -195,9 +219,9 @@ export const installDevtools = (
     record: (instance, msg) => {
       const app = apps.get(instance)
       if (!app) return
-      const name = nameOf(msg)
-      if (name !== null && ignoredMsgs.has(name)) return
-      app.msgs.push({ seq: ++lastSeq, time: Date.now(), msg })
+      const path = pathOf(msg)
+      if (path.some((_, i) => ignoredMsgs.has(path.slice(0, i + 1).join('.')))) return
+      app.msgs.push({ seq: ++lastSeq, time: Date.now(), path, msg })
       if (app.msgs.length > msgLimit) app.msgs.shift()
     },
   }

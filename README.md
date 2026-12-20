@@ -139,13 +139,20 @@ elm.model()
 // { page: { $: 'Post', args: ['hello'] }, shown: 20, key: '<function>', ... }
 
 elm.msgs()
-// [{ seq: 1, time: 1797190685517, name: 'Tick', msg: { $: 'Tick', args: [{ $: 'Posix', args: [1797190685517] }] } }, ...]
+// [{ seq: 1, time: 1797190685517, name: 'Tick', path: ['Tick'], msg: { $: 'Tick', args: [{ $: 'Posix', args: [1797190685517] }] } }, ...]
 ```
 
 - `model(app?)` gives the current model. `app` is an `id` or a `module` from `apps()`, and can be left out while one app runs.
 - `msgs(app?, { after? })` gives the latest 1000 Msgs of the app, oldest first. Pass the `seq` of one you have seen as `after` to get those that came later.
+- `name` is the outermost variant of a Msg, and `path` goes on through the Msgs it wraps: `ClapMsg (GotMe (Err Unreachable))` has `ClapMsg` as `name` and `['ClapMsg', 'GotMe']` as `path`.
 - Msgs that come all the time, like those of `Time.every` or `Browser.Events.onAnimationFrame`, push the others out of the 1000. Name them in [`devtools.ignoreMsgs`](#devtools-default-true) to leave them out of the record.
 - With the [Elm debugger](#debug-default-true-on-the-dev-server-false-in-vite-build), these are the model and Msgs of your app, not of the debugger.
+
+Elm's types aren't there at runtime, so `path` can't tell a variant wrapping a Msg (`ClapMsg Clap.Msg`) from one holding a custom type as data (`GotTheme Theme`). It follows a variant's argument while that is the only one and a custom type, other than `Maybe`, `Result` and `Time.Posix`. So:
+
+- Data of a custom type is taken for a wrapped Msg: `GotTheme Dark` has `['GotTheme', 'Dark']`, and `UrlRequested (Browser.Internal url)` has `['UrlRequested', 'Internal']`.
+- A Msg wrapped along with another argument isn't followed: `PageMsg pageId msg` has `['PageMsg']`.
+- Neither is a wrapped Msg whose variant is named `Just`, `Nothing`, `Ok`, `Err` or `Posix`.
 
 Values come as plain ones that JSON can hold:
 
@@ -232,10 +239,10 @@ When set to `true`, it optimizes the build and prohibits the usage of Debug Elm 
 elmPlugin({ devtools: false })
 ```
 
-An object keeps them on, and sets what `msgs()` records. `ignoreMsgs` takes the names of the Msg variants to leave out, which neither take a `seq` nor count toward the latest 1000:
+An object keeps them on, and sets what `msgs()` records. `ignoreMsgs` takes the Msgs to leave out, which neither take a `seq` nor count toward the latest 1000. Give the name of a variant, or the [`path`](#inspecting-running-apps) of a wrapped one joined with dots. Both count from the outermost variant and cover the Msgs wrapped in it, so `Tick` doesn't cover `ClapMsg.Tick`, and `ClapMsg` covers every Msg of `Clap`:
 
 ```ts
-elmPlugin({ devtools: { ignoreMsgs: ['Tick', 'GotLayout'] } })
+elmPlugin({ devtools: { ignoreMsgs: ['Tick', 'GotLayout', 'ClapMsg.Tick'] } })
 ```
 
 They still reach `update`, so `model()` shows what they did.
