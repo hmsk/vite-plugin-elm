@@ -20,6 +20,9 @@ describe('client.d.ts', () => {
     const app = Elm.Hello.init()
     app.ports.fromElm.subscribe((value) => expectTypeOf(value).toBeUnknown())
     app.ports.fromElm.subscribe((message: string) => expectTypeOf(message).toBeString())
+    app.ports.fromElm.subscribe(({ text }: { text: string }) => expectTypeOf(text).toBeString())
+    // @ts-expect-error What Elm sends is unknown until annotated, so it can't be destructured
+    app.ports.fromElm.subscribe(({ text }) => text)
     app.ports.toElm.send('message')
     // @ts-expect-error A callback takes what Elm sends
     app.ports.fromElm.subscribe('not a callback')
