@@ -156,6 +156,49 @@ describe('installDevtools', () => {
     expect(devtools.msgs(undefined, { after: 2 }).map(({ seq }) => seq)).toEqual([3])
   })
 
+  describe('path of a Msg', () => {
+    const variant = (name: string, ...args: unknown[]) => ({
+      $: name,
+      ...Object.fromEntries(args.map((arg, i) => [String.fromCharCode(97 + i), arg])),
+    })
+    const pathOf = (msg: unknown) => {
+      const { devtools, hooks } = setup()
+      hooks.record(addApp(hooks, 'Main'), msg)
+      const [{ name, path }] = devtools.msgs()
+      expect(name).toBe(path[0] ?? null)
+      return path
+    }
+
+    test.each<[string, unknown, string[]]>([
+      ['a variant without arguments', variant('Clicked'), ['Clicked']],
+      ['a wrapped Msg', variant('ClapMsg', variant('Clicked')), ['ClapMsg', 'Clicked']],
+      [
+        'Msgs wrapped twice',
+        variant('PageMsg', variant('ClapMsg', variant('Typed', 'text'))),
+        ['PageMsg', 'ClapMsg', 'Typed'],
+      ],
+      [
+        'a wrapped Msg of a Result, up to the Msg',
+        variant('ClapMsg', variant('GotMe', variant('Err', variant('Unreachable')))),
+        ['ClapMsg', 'GotMe'],
+      ],
+      ['a Msg of a Maybe', variant('Selected', variant('Just', variant('Dark'))), ['Selected']],
+      ['a Msg of a Maybe without a value', variant('Selected', variant('Nothing')), ['Selected']],
+      ['a Msg of Time.Posix', variant('Tick', variant('Posix', 1797190685517)), ['Tick']],
+      ['a Msg of a record', variant('UrlChanged', { path: '/' }), ['UrlChanged']],
+      ['a Msg of a list', variant('GotPosts', list(variant('Post'))), ['GotPosts']],
+      ['a Msg of a tuple', variant('Moved', { $: '#2', a: 1, b: 2 }), ['Moved']],
+      ['a Msg of a Dict', variant('GotScores', empty), ['GotScores']],
+      ['a Msg of a Json value', variant('Received', { $: 0, a: {} }), ['Received']],
+      ['a Msg of two arguments', variant('PageMsg', variant('Home'), variant('Clicked')), ['PageMsg']],
+      // Nothing tells such data from a wrapped Msg
+      ['a Msg of a custom type as data', variant('GotTheme', variant('Dark')), ['GotTheme', 'Dark']],
+      ['a Msg that is not a custom type', { clicks: 1 }, []],
+    ])('follows %s', (_, msg, expected) => {
+      expect(pathOf(msg)).toEqual(expected)
+    })
+  })
+
   it('keeps the latest 1000 Msgs of each app', () => {
     const { devtools, hooks } = setup()
     const main = addApp(hooks, 'Main')
@@ -180,6 +223,28 @@ describe('installDevtools', () => {
     expect(msgs.map(({ name }) => name)).toEqual(['Clicked', 'GotPage', null])
     // Without a gap for those left out
     expect(msgs.map(({ seq }) => seq)).toEqual([1, 2, 3])
+  })
+
+  it('leaves out the wrapped Msgs to ignore by their paths', () => {
+    const { devtools, hooks } = setup({ ignoreMsgs: ['ClapMsg.Tick', 'PageMsg'] })
+    const main = addApp(hooks, 'Main')
+    hooks.record(main, { $: 'ClapMsg', a: { $: 'Tick', a: { $: 'Posix', a: 0 } } })
+    hooks.record(main, { $: 'ClapMsg', a: { $: 'Clicked' } })
+    // The path as a whole, not one to start with
+    hooks.record(main, { $: 'ClapMsg', a: { $: 'TickTock' } })
+    // Every Msg that PageMsg wraps
+    hooks.record(main, { $: 'PageMsg', a: { $: 'ClapMsg', a: { $: 'Clicked' } } })
+    hooks.record(main, { $: 'PageMsg', a: 'home', b: { $: 'Clicked' } })
+    // From the outermost
+    hooks.record(main, { $: 'Tick', a: { $: 'Posix', a: 0 } })
+    hooks.record(main, { $: 'Other', a: { $: 'PageMsg', a: { $: 'Clicked' } } })
+
+    expect(devtools.msgs().map(({ path }) => path)).toEqual([
+      ['ClapMsg', 'Clicked'],
+      ['ClapMsg', 'TickTock'],
+      ['Tick'],
+      ['Other', 'PageMsg', 'Clicked'],
+    ])
   })
 
   it('forgets a removed app', () => {

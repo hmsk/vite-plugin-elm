@@ -60,6 +60,8 @@ describe('window.__VITE_PLUGIN_ELM__ on Browser.application', () => {
     const msgs = await page.evaluate(() => window.__VITE_PLUGIN_ELM__.msgs())
     // The debugger's own Msgs aren't there
     expect(msgs.map(({ name }) => name)).toEqual(['Clicked', 'UrlRequested', 'UrlChanged'])
+    // Browser.UrlRequest is a custom type like a wrapped Msg
+    expect(msgs.map(({ path }) => path)).toEqual([['Clicked'], ['UrlRequested', 'Internal'], ['UrlChanged']])
     expect(msgs[2].msg).toMatchObject({ $: 'UrlChanged', args: [{ fragment: { $: 'Just', args: ['moved'] } }] })
     expect(msgs[1].seq).toBeGreaterThan(msgs[0].seq)
     expect(msgs[1].time).toBeGreaterThanOrEqual(msgs[0].time)
@@ -108,9 +110,9 @@ describe('window.__VITE_PLUGIN_ELM__ on multiple Browser.element', () => {
 })
 
 describe('window.__VITE_PLUGIN_ELM__ with devtools.ignoreMsgs', () => {
-  const example = useExample({ command: 'dev', env: { IGNORE_MSGS: 'UrlRequested,UrlChanged' } })
+  const example = useExample({ command: 'dev', env: { IGNORE_MSGS: 'UrlRequested.Internal,UrlChanged' } })
 
-  test('leaves the named Msgs out of the record', async () => {
+  test('leaves the Msgs named or of the paths out of the record', async () => {
     await example.goto('/application.html')
     const { page } = example
     await ready(page)
