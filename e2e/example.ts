@@ -112,6 +112,14 @@ export const useExample = ({ command, env }: Options) => {
   const originals = new Map<string, string>()
   // Called on a message from Vite's dev server that it has handled a changed file
   let onFileHandled: (() => void) | undefined
+  // Vite's watcher drops a change of a file that comes within 50 ms of the last one, so keep writes of a file apart
+  const lastWrites = new Map<string, number>()
+  const write = async (file: string, content: string) => {
+    const wait = (lastWrites.get(file) ?? 0) + 100 - Date.now()
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+    await writeFile(file, content)
+    lastWrites.set(file, Date.now())
+  }
 
   beforeAll(async () => {
     dir = await copyExample()
@@ -142,7 +150,7 @@ export const useExample = ({ command, env }: Options) => {
     )
     if (originals.size > 0) {
       for (const [file, content] of originals) {
-        await writeFile(file, content)
+        await write(file, content)
       }
       originals.clear()
       // Otherwise the page of the next test may get the edited version, and then the update of putting it back
@@ -190,7 +198,7 @@ export const useExample = ({ command, env }: Options) => {
         }
         amended = amended.replace(target, replacement)
       }
-      await writeFile(file, amended)
+      await write(file, amended)
     },
   }
 }
