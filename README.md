@@ -86,6 +86,20 @@ app.ports.sendMessage.subscribe((message: string) => console.log(message))
 
 For Vite 5, install v3: `npm i -D vite-plugin-elm@3`.
 
+## Hot module replacement
+
+On the dev server, editing an Elm file swaps in the new code and keeps the state of the running app. When the kept state may not fit the new code, e.g. `init` gives another state or command, or a port is added, the page reloads instead. After the reload, the console tells why.
+
+A change inside a function is out of sight, as every function of the new code is a new one. The new code is swapped in, and the new command doesn't run until you reload the page:
+
+```elm
+-- Changing Time.now, the second Task of Task.map2
+Task.map2 Tuple.pair Time.here Time.now
+
+-- Changing what follows Task.andThen
+Time.now |> Task.andThen (\_ -> Process.sleep 1000)
+```
+
 ## Inspecting running apps
 
 On the dev server, `window.__VITE_PLUGIN_ELM__` reads the model and the Msgs of the Elm apps on the page, for you in the browser console and for tests.
