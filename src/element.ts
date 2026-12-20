@@ -17,6 +17,7 @@ export interface ElmProgram {
 /** A custom element by `toCustomElement`, which `client.d.ts` types for `?element` */
 export interface ElmElement extends HTMLElement {
   readonly ports: Record<string, ElmPort> | undefined
+  props: Record<string, unknown> | undefined
   createRenderRoot(): HTMLElement | ShadowRoot
   flags(): unknown
   connectedCallback(): void
@@ -32,16 +33,38 @@ const Base: typeof HTMLElement = typeof HTMLElement === 'undefined' ? (class {} 
 /**
  * A custom element which runs the program when it connects. The program gets the attributes as flags, and changes of
  * them through `port attributeChanged : ({ name : String, value : Maybe String } -> msg) -> Sub msg` if it has. What
- * the program sends through other ports, the element dispatches as `CustomEvent`s of the same names.
+ * the program sends through other ports, the element dispatches as `CustomEvent`s of the same names. Values other than
+ * strings go through `props`: its fields join the flags, and later ones go to `port propsChanged : (Value -> msg) -> Sub msg`.
  * Subclasses may declare `observedAttributes` to watch and pass only those, or override `createRenderRoot` and `flags`.
  */
 export const toCustomElement = (program: ElmProgram): new () => ElmElement =>
   class extends Base implements ElmElement {
     #app: ElmApp | undefined
+    #props: Record<string, unknown> | undefined
+
+    constructor() {
+      super()
+      // A framework may set props before the element is upgraded, which leaves an own property hiding the accessor
+      if (Object.hasOwn(this, 'props')) {
+        const props = this.props
+        delete (this as { props?: unknown }).props
+        this.props = props
+      }
+    }
 
     /** Ports of the running program, once the element has connected */
     get ports() {
       return this.#app?.ports
+    }
+
+    /** Values for the program: in the flags until the element connects, and then sent to the port `propsChanged` */
+    get props() {
+      return this.#props
+    }
+
+    set props(props) {
+      this.#props = props
+      this.#app?.ports?.propsChanged?.send?.(props)
     }
 
     /** Where the program renders: the element itself, unless a subclass returns e.g. a shadow root */
@@ -49,12 +72,18 @@ export const toCustomElement = (program: ElmProgram): new () => ElmElement =>
       return this
     }
 
-    /** What init gets: the observed attributes, null when missing, or else all the attributes the element has */
+    /**
+     * What init gets: the observed attributes, null when missing, or else all the attributes the element has, with the
+     * fields of props, which win over attributes of the same names
+     */
     flags(): unknown {
       const names = this.#observedAttributes() ?? this.getAttributeNames()
-      return Object.fromEntries(
-        names.map((attributeName) => [camelize(attributeName), this.getAttribute(attributeName)]),
-      )
+      return {
+        ...Object.fromEntries(
+          names.map((attributeName) => [camelize(attributeName), this.getAttribute(attributeName)]),
+        ),
+        ...this.#props,
+      }
     }
 
     connectedCallback() {

@@ -49,6 +49,11 @@ declare module '*.elm?element' {
     static observedAttributes?: string[]
     /** Ports of the running program, once the element has connected */
     readonly ports: Record<string, ElmPort> | undefined
+    /**
+     * Values other than strings for the program. Its fields join the flags until the element connects, and then the
+     * port `propsChanged` gets what is set
+     */
+    props: Record<string, unknown> | undefined
     /** Where the program renders, the element itself by default. Return e.g. `this.attachShadow({ mode: 'open' })` */
     createRenderRoot(): HTMLElement | ShadowRoot
     /** What init gets, the attributes by default */

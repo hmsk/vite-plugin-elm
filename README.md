@@ -364,6 +364,19 @@ port countChanged : Int -> Cmd msg
 document.querySelector('elm-counter').addEventListener('countChanged', (event) => console.log(event.detail))
 ```
 
+Values other than strings, like numbers, lists or records, go through `props` of the element, which frameworks set as a property, e.g. `<elm-counter .props=${{ step: 5 }}>` in Lit. Until the element connects, the fields of props join the flags, winning over attributes of the same names. After that, the element sends what's set to the port `propsChanged`, if the program has it:
+
+```ts
+const counter = document.createElement('elm-counter')
+counter.props = { step: 5 } // In the flags: { "step": 5 }
+document.body.append(counter)
+counter.props = { step: 10 } // To the port
+```
+
+```elm
+port propsChanged : (Json.Decode.Value -> msg) -> Sub msg
+```
+
 To send to other ports, use `ports` of the element once it has connected: `element.ports.somePort.send(value)`. For TypeScript, [`vite-plugin-elm/client`](#typescript) types the class as well.
 
 On the dev server, HMR swaps the programs of the elements, as with `init`. Use `Browser.element`, `Browser.sandbox` or `Html` as `main`, since `Browser.document` and `Browser.application` take over the whole page. Elm can't stop a running program, so a program keeps running after its element is removed. An element moved in the page keeps its program.

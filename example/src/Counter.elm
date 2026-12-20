@@ -9,6 +9,9 @@ import Json.Decode as Decode
 port attributeChanged : ({ name : String, value : Maybe String } -> msg) -> Sub msg
 
 
+port propsChanged : (Decode.Value -> msg) -> Sub msg
+
+
 port countChanged : Int -> Cmd msg
 
 
@@ -25,10 +28,12 @@ main =
 type alias Model =
     { label : String
     , count : Int
+    , step : Int
     }
 
 
-{-| The flags have the attributes of the element, e.g. `{ "label": "Apples", "count": "3" }`
+{-| The flags have the attributes of the element, e.g. `{ "label": "Apples", "count": "3" }`, and the fields of its
+props, e.g. `{ "step": 5 }`
 -}
 init : Decode.Value -> ( Model, Cmd Msg )
 init flags =
@@ -40,21 +45,28 @@ init flags =
     in
     ( { label = attribute "label" |> Maybe.withDefault "Count"
       , count = attribute "count" |> Maybe.andThen String.toInt |> Maybe.withDefault 0
+      , step = decodeStep flags |> Maybe.withDefault 1
       }
     , Cmd.none
     )
 
 
+decodeStep : Decode.Value -> Maybe Int
+decodeStep =
+    Decode.decodeValue (Decode.field "step" Decode.int) >> Result.toMaybe
+
+
 type Msg
     = Increment
     | AttributeChanged { name : String, value : Maybe String }
+    | PropsChanged Decode.Value
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         Increment ->
-            ( { model | count = model.count + 1 }, countChanged (model.count + 1) )
+            ( { model | count = model.count + model.step }, countChanged (model.count + model.step) )
 
         AttributeChanged { name, value } ->
             case name of
@@ -67,15 +79,21 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
+        PropsChanged props ->
+            ( { model | step = decodeStep props |> Maybe.withDefault model.step }, Cmd.none )
+
 
 view : Model -> Html Msg
 view model =
     div []
         [ span [] [ text (model.label ++ ": " ++ String.fromInt model.count) ]
-        , button [ onClick Increment ] [ text "+1" ]
+        , button [ onClick Increment ] [ text ("+" ++ String.fromInt model.step) ]
         ]
 
 
 subscriptions : Model -> Sub Msg
 subscriptions _ =
-    attributeChanged AttributeChanged
+    Sub.batch
+        [ attributeChanged AttributeChanged
+        , propsChanged PropsChanged
+        ]

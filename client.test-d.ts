@@ -46,6 +46,9 @@ describe('client.d.ts', () => {
     const counter = new Counter()
     expectTypeOf(counter).toMatchTypeOf<HTMLElement>()
     counter.ports?.countChanged.subscribe((count: number) => expectTypeOf(count).toBeNumber())
+    counter.props = { step: 5, items: ['a', 'b'] }
+    // @ts-expect-error Props are an object of fields for the flags
+    counter.props = 5
     // @ts-expect-error The program isn't running until the element connects
     counter.ports.countChanged.send(1)
   })

@@ -55,6 +55,46 @@ describe('custom elements', () => {
     await page.getByText('Flagged: 9').waitFor()
   })
 
+  test('gives props as flags until connecting, and then to the port', async () => {
+    const { page } = example
+    await page.getByText('Apples: 3').waitFor()
+    await page.evaluate(() => {
+      const counter = document.createElement('elm-counter') as HTMLElement & { props: unknown }
+      counter.setAttribute('label', 'Stepped')
+      counter.props = { step: 5 }
+      document.body.appendChild(counter)
+    })
+    await page.getByText('Stepped: 0').locator('..').getByRole('button', { name: '+5' }).click()
+    await page.getByText('Stepped: 5').waitFor()
+
+    await page
+      .locator('elm-counter')
+      .first()
+      .evaluate((element) => {
+        ;(element as HTMLElement & { props: unknown }).props = { step: 10 }
+      })
+    await page.locator('elm-counter').first().getByRole('button', { name: '+10' }).click()
+    await page.getByText('Apples: 13').waitFor()
+  })
+
+  test('takes props set before the element is upgraded', async () => {
+    const { page } = example
+    await page.getByText('Apples: 3').waitFor()
+    await page.addScriptTag({
+      type: 'module',
+      content: `
+        import Counter from '/src/Counter.elm?element'
+        const counter = document.createElement('early-counter')
+        counter.setAttribute('label', 'Early')
+        counter.props = { step: 2 }
+        document.body.appendChild(counter)
+        customElements.define('early-counter', class extends Counter {})
+      `,
+    })
+    await page.locator('early-counter').getByRole('button', { name: '+2' }).click()
+    await page.getByText('Early: 2').waitFor()
+  })
+
   test('runs elements added later', async () => {
     const { page } = example
     await page.getByRole('button', { name: 'Add a counter' }).click()
