@@ -88,7 +88,7 @@ For Vite 5, install v3: `npm i -D vite-plugin-elm@3`.
 
 ## Hot module replacement
 
-On the dev server, editing an Elm file swaps in the new code and keeps the state of the running app. When the kept state may not fit the new code, e.g. `init` gives another state or command, or a port is added, the page reloads instead. After the reload, the console tells why.
+On the dev server, editing an Elm file swaps in the new code and keeps the state of the running app. When the kept state may not fit the new code, e.g. `init` gives another state or command, or a port is added, the page reloads instead. After the reload, the console tells why. What every load and swap does, e.g. `Hot-swapping module: Main`, is logged at the debug level, which Chrome shows with "Verbose" in the log levels of its console.
 
 A change inside a function is out of sight, as every function of the new code is a new one. The new code is swapped in, and the new command doesn't run until you reload the page:
 
