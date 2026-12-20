@@ -30,9 +30,10 @@ describe('injectHMR', () => {
   })
 
   it('includes the devtools', () => {
-    const injected = injectHMR(compiled, ['/src/Message.elm'], { devtools: true })
+    const injected = injectHMR(compiled, ['/src/Message.elm'], { devtools: { ignoreMsgs: ['Tick', "It's"] } })
 
     expect(injected).toContain('__VITE_PLUGIN_ELM__')
+    expect(injected).toContain(`{"ignoreMsgs":["Tick","It's"]}`)
     expect(() => parseModule(injected)).not.toThrow()
   })
 

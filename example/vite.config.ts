@@ -6,7 +6,11 @@ import { transform } from 'elm-optimize-level-2'
 export default defineConfig(({ command }) => {
   // `npm run build:eol2` optimizes the compiled code further with elm-optimize-level-2
   const elmPlugin = () =>
-    plugin(command === 'build' && !!process.env.EOL2 ? { postprocess: (compiled) => transform(compiled, true) } : {})
+    plugin({
+      ...(command === 'build' && !!process.env.EOL2 ? { postprocess: (compiled) => transform(compiled, true) } : {}),
+      // The e2e tests name Msgs to leave out of `window.__VITE_PLUGIN_ELM__.msgs()`
+      ...(process.env.IGNORE_MSGS ? { devtools: { ignoreMsgs: process.env.IGNORE_MSGS.split(',') } } : {}),
+    })
 
   return {
     plugins: [elmPlugin()],

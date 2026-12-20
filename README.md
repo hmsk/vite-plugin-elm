@@ -144,6 +144,7 @@ elm.msgs()
 
 - `model(app?)` gives the current model. `app` is an `id` or a `module` from `apps()`, and can be left out while one app runs.
 - `msgs(app?, { after? })` gives the latest 1000 Msgs of the app, oldest first. Pass the `seq` of one you have seen as `after` to get those that came later.
+- Msgs that come all the time, like those of `Time.every` or `Browser.Events.onAnimationFrame`, push the others out of the 1000. Name them in [`devtools.ignoreMsgs`](#devtools-default-true) to leave them out of the record.
 - With the [Elm debugger](#debug-default-true-on-the-dev-server-false-in-vite-build), these are the model and Msgs of your app, not of the debugger.
 
 Values come as plain ones that JSON can hold:
@@ -230,6 +231,14 @@ When set to `true`, it optimizes the build and prohibits the usage of Debug Elm 
 ```ts
 elmPlugin({ devtools: false })
 ```
+
+An object keeps them on, and sets what `msgs()` records. `ignoreMsgs` takes the names of the Msg variants to leave out, which neither take a `seq` nor count toward the latest 1000:
+
+```ts
+elmPlugin({ devtools: { ignoreMsgs: ['Tick', 'GotLayout'] } })
+```
+
+They still reach `update`, so `model()` shows what they did.
 
 ### `pathToElm`
 

@@ -31,6 +31,12 @@ export interface Devtools {
   msgs: (app?: number | string, options?: { after?: number }) => RecordedMsg[]
 }
 
+// What the `devtools` option of the plugin gives to the page
+export interface DevtoolsOptions {
+  // Names of the Msg variants to leave out of the record, e.g. `Tick`
+  ignoreMsgs: string[]
+}
+
 // What the HMR code of each module tells the devtools
 export interface DevtoolsHooks {
   add: (instance: object, app: { module: string; file: string; model: () => unknown }) => void
@@ -137,16 +143,28 @@ export const toReadable = (value: unknown): unknown => {
 /**
  * Sets up `__VITE_PLUGIN_ELM__` on `scope` once, for every Elm module on the page to share, and returns the hooks for them.
  */
-export const installDevtools = (scope: object, convert: (value: unknown) => unknown): DevtoolsHooks => {
+export const installDevtools = (
+  scope: object,
+  convert: (value: unknown) => unknown,
+  options: DevtoolsOptions = { ignoreMsgs: [] },
+): DevtoolsHooks => {
   const registryKey = Symbol.for('vite-plugin-elm/devtools')
   const globals = scope as Record<PropertyKey, unknown>
   if (globals[registryKey]) return globals[registryKey] as DevtoolsHooks
 
   // Recording keeps the Msgs as they are, which is cheap as Elm values don't change, and converts them on reading
   const msgLimit = 1000
+  // Left out on recording, as reading without them would still find the limit spent on them
+  const ignoredMsgs = new Set(options.ignoreMsgs)
   let lastId = 0
   let lastSeq = 0
   const apps = new Map<object, App & { model: () => unknown; msgs: { seq: number; time: number; msg: unknown }[] }>()
+
+  // The name of the variant, unless the Msg isn't a custom type
+  const nameOf = (msg: unknown) => {
+    const tag = typeof msg === 'object' && msg !== null && '$' in msg ? msg.$ : null
+    return typeof tag === 'string' ? tag : null
+  }
 
   const pick = (app?: number | string) => {
     const running = [...apps.values()]
@@ -164,10 +182,7 @@ export const installDevtools = (scope: object, convert: (value: unknown) => unkn
     msgs: (app, { after = 0 } = {}) =>
       pick(app)
         .msgs.filter(({ seq }) => seq > after)
-        .map(({ seq, time, msg }) => {
-          const tag = typeof msg === 'object' && msg !== null && '$' in msg ? msg.$ : null
-          return { seq, time, name: typeof tag === 'string' ? tag : null, msg: convert(msg) }
-        }),
+        .map(({ seq, time, msg }) => ({ seq, time, name: nameOf(msg), msg: convert(msg) })),
   }
 
   const hooks: DevtoolsHooks = {
@@ -180,6 +195,8 @@ export const installDevtools = (scope: object, convert: (value: unknown) => unkn
     record: (instance, msg) => {
       const app = apps.get(instance)
       if (!app) return
+      const name = nameOf(msg)
+      if (name !== null && ignoredMsgs.has(name)) return
       app.msgs.push({ seq: ++lastSeq, time: Date.now(), msg })
       if (app.msgs.length > msgLimit) app.msgs.shift()
     },

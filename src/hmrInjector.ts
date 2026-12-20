@@ -1,6 +1,6 @@
-import { installDevtools, toReadable } from './devtools.js'
+import { installDevtools, toReadable, type DevtoolsOptions } from './devtools.js'
 
-const injectElmHot = (compiledESM: string, dependencies: string[], devtools: boolean): string => `
+const injectElmHot = (compiledESM: string, dependencies: string[], devtools: DevtoolsOptions | false): string => `
 ${compiledESM}
 
 /* This HMR code is heavily basing on elm-hot by Keith Lazuka which is published under the MIT License
@@ -40,7 +40,7 @@ if (import.meta.hot) {
   const devtools = ${
     devtools
       ? `typeof _Utils_Tuple2 !== 'undefined' && _Utils_Tuple2(0, 0).$ === '#2'
-    ? (${installDevtools})(globalThis, ${toReadable})
+    ? (${installDevtools})(globalThis, ${toReadable}, ${JSON.stringify(devtools)})
     : null`
       : 'null'
   }
@@ -560,5 +560,5 @@ const hotFixForOrderOfOldCode = (esm: string): string =>
 export const injectHMR = (
   compiledESM: string,
   dependencies: string[],
-  { devtools = false }: { devtools?: boolean } = {},
+  { devtools = false }: { devtools?: DevtoolsOptions | false } = {},
 ): string => injectElmHot(hotFixForOrderOfOldCode(hotFixForElmHotNavKey(compiledESM)), dependencies, devtools)

@@ -1,4 +1,5 @@
 import type { CustomCompiler, ElmCompilerOptions, Postprocess } from './compiler.js'
+import type { DevtoolsOptions } from './devtools.js'
 
 export interface InputOptions {
   debug?: boolean
@@ -8,8 +9,9 @@ export interface InputOptions {
   compiler?: CustomCompiler
   // Transforms the compiled JavaScript before the plugin turns it into an ES module, e.g. with elm-optimize-level-2
   postprocess?: Postprocess
-  // `window.__VITE_PLUGIN_ELM__` on the dev server, and compile errors in elm-stuff/vite-plugin-elm/report.json
-  devtools?: boolean
+  // `window.__VITE_PLUGIN_ELM__` on the dev server, and compile errors in elm-stuff/vite-plugin-elm/report.json.
+  // An object keeps them on, and sets what `msgs()` records
+  devtools?: boolean | Partial<DevtoolsOptions>
 }
 
 export interface ParsedOptions {
@@ -17,7 +19,16 @@ export interface ParsedOptions {
   isBuild: boolean
   compilerOptions: ElmCompilerOptions | CustomCompiler
   postprocess?: Postprocess
-  devtools: boolean
+  devtools: DevtoolsOptions | false
+}
+
+const parseDevtools = (devtools: InputOptions['devtools'] = true): ParsedOptions['devtools'] => {
+  if (devtools === false) return false
+  const { ignoreMsgs = [] } = devtools === true ? {} : devtools
+  if (!Array.isArray(ignoreMsgs) || ignoreMsgs.some((name) => typeof name !== 'string')) {
+    throw new Error('[vite-plugin-elm] `devtools.ignoreMsgs` takes an array of the names of Msgs, e.g. `["Tick"]`.')
+  }
+  return { ignoreMsgs }
 }
 
 export const parseOptions = (inputOptions: InputOptions, isBuild: boolean): ParsedOptions => {
@@ -35,6 +46,6 @@ export const parseOptions = (inputOptions: InputOptions, isBuild: boolean): Pars
       ...(inputOptions.pathToElm ? { pathToElm: inputOptions.pathToElm } : {}),
     },
     ...(inputOptions.postprocess ? { postprocess: inputOptions.postprocess } : {}),
-    devtools: inputOptions.devtools ?? true,
+    devtools: parseDevtools(inputOptions.devtools),
   }
 }
