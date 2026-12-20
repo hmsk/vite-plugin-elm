@@ -93,6 +93,70 @@ describe('Browser.application', () => {
       await page.getByText('Clicked 0 times').waitFor()
     })
 
+    // Elm's scheduler writes a kill handle into a Task as it runs it, which the command init gave at first then has
+    describe.each([
+      ['Time.now, whose kill handle is undefined', 'Task.map2 Time.toYear Time.here Time.now'],
+      ['Process.sleep, whose kill handle is a function', 'Process.sleep 0'],
+    ])('with init running a Task like %s', (_, task) => {
+      const perform = `Task.perform (always Clicked) (${task})`
+
+      beforeEach(async () => {
+        const { page } = example
+        const reloaded = page.waitForEvent('load')
+        await example.amend('src/Application.elm', [
+          ['import Url exposing (Url)', 'import Process\nimport Task\nimport Time\nimport Url exposing (Url)'],
+          [
+            '( { key = key, url = url, clicks = 0 }, Cmd.none )',
+            `( { key = key, url = url, clicks = 0 }, ${perform} )`,
+          ],
+        ])
+        await reloaded
+        // The Task has run, which clicks once
+        await page.getByText('Clicked 1 times').waitFor()
+      })
+
+      test('performs HMR for editing view', async () => {
+        const { page } = example
+        await page.getByLabel('Count').click()
+        await page.getByText('Clicked 2 times').waitFor()
+        await example.amend('src/Application.elm', 'navigate within the app', 'Replaced Message')
+        await page.getByText('Replaced Message').waitFor()
+        // A reload would show init's state instead, which the Task clicks once again
+        expect(await page.getByText('Clicked 2 times').count()).toBe(1)
+      })
+
+      test('reloads the page when init gives another command, and tells why', async () => {
+        const { page } = example
+        const messages: string[] = []
+        page.on('console', (message) => messages.push(message.text()))
+        const reloaded = page.waitForEvent('load')
+        await example.amend('src/Application.elm', perform, `Cmd.batch [ ${perform}, Nav.replaceUrl key "?from-init" ]`)
+        await reloaded
+        await page.waitForURL(/\?from-init$/)
+        await page.getByText('Clicked 1 times').waitFor()
+        await expect
+          .poll(() => messages)
+          .toContain('[vite-plugin-elm] Reloaded the page: Initial state or command of Application seems to be updated')
+      })
+
+      test('reloads the page when the Task of init changes', async () => {
+        const { page } = example
+        const messages: string[] = []
+        page.on('console', (message) => messages.push(message.text()))
+        const reloaded = page.waitForEvent('load')
+        await example.amend(
+          'src/Application.elm',
+          perform,
+          `Task.perform (always Clicked) (Task.succeed () |> Task.andThen (\\_ -> ${task}))`,
+        )
+        await reloaded
+        await page.getByText('Clicked 1 times').waitFor()
+        await expect
+          .poll(() => messages)
+          .toContain('[vite-plugin-elm] Reloaded the page: Initial state or command of Application seems to be updated')
+      })
+    })
+
     test('leaves only the swapped app listening to URL changes, even without the key in its model', async () => {
       const { page } = example
       // Drop the key from the model, and the page reloads as init gives another state

@@ -369,6 +369,9 @@ if (import.meta.hot) {
       const keys = Object.keys(a)
       if (keys.length !== Object.keys(b).length) return false
       for (const key of keys) {
+        // A binding Task, e.g. Time.now, gets its kill handle in c once the scheduler runs it, as the kept command of
+        // init has. Without --optimize, nothing else tagged 2 has a function in b and a c
+        if (key === "c" && a.$ === 2 && typeof a.b === "function") continue
         if (!Object.prototype.hasOwnProperty.call(b, key)) return false
         pairs.push([a[key], b[key]])
       }
