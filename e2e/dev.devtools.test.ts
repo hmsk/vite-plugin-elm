@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import type { Page } from 'playwright'
 import { describe, expect, test } from 'vitest'
 import type { Devtools } from '../src/devtools.js'
@@ -131,6 +131,126 @@ describe('window.__VITE_PLUGIN_ELM__ with devtools.ignoreMsgs', () => {
       url: { fragment: { $: 'Just', args: ['moved'] } },
       clicks: 2,
     })
+  })
+})
+
+describe('window.__VITE_PLUGIN_ELM__.updates', () => {
+  const open = async () => {
+    await example.goto('/application.html')
+    await ready(example.page)
+    return example.page.evaluate(() => window.__VITE_PLUGIN_ELM__.updates().at(-1)?.seq ?? 0)
+  }
+  // The global is gone while the page reloads
+  const updated = (seq: number) =>
+    example.page.waitForFunction((seq) => (window.__VITE_PLUGIN_ELM__?.updates({ after: seq }).length ?? 0) > 0, seq)
+  const updatesAfter = (seq: number) =>
+    example.page.evaluate((after) => window.__VITE_PLUGIN_ELM__.updates({ after }), seq)
+
+  test('tells that a module has loaded', async () => {
+    const before = Date.now()
+    await open()
+    const updates = await example.page.evaluate(() => window.__VITE_PLUGIN_ELM__.updates())
+    expect(updates).toEqual([{ seq: 1, time: expect.any(Number), kind: 'load', file: '/src/Application.elm' }])
+    expect(updates[0].time).toBeGreaterThanOrEqual(before)
+  })
+
+  test('tells a swap, once the new code runs', async () => {
+    const seq = await open()
+    const { page } = example
+    await page.getByLabel('Count').click()
+    await example.amend('src/Application.elm', 'navigate within the app', 'Replaced Message')
+    await updated(seq)
+    // Without waiting for them
+    expect(await page.getByText('Replaced Message').count()).toBe(1)
+    expect(await page.getByText('Clicked 1 times').count()).toBe(1)
+    expect(await updatesAfter(seq)).toEqual([
+      { seq: seq + 1, time: expect.any(Number), kind: 'swap', file: '/src/Application.elm' },
+    ])
+    expect(await navigationType(page)).toBe('navigate')
+  })
+
+  test('tells a swap of a module that runs no app', async () => {
+    const { page } = example
+    await open()
+    // Imported, and not initialized
+    await page.evaluate("import('/src/Hello.elm').then(() => {})")
+    const seq = await page.evaluate(() => window.__VITE_PLUGIN_ELM__.updates().at(-1)?.seq ?? 0)
+    await example.amend('src/Hello.elm', 'See Browser.element sample', 'Replaced Message')
+    await updated(seq)
+    expect(await updatesAfter(seq)).toEqual([
+      { seq: seq + 1, time: expect.any(Number), kind: 'swap', file: '/src/Hello.elm' },
+    ])
+    expect(await page.evaluate(() => window.__VITE_PLUGIN_ELM__.apps().map(({ module }) => module))).toEqual([
+      'Application',
+    ])
+    expect(await navigationType(page)).toBe('navigate')
+  })
+
+  test('tells a reload with its reason after the reload, going on with the seq', async () => {
+    const seq = await open()
+    const { page } = example
+    const reloaded = page.waitForEvent('load')
+    await example.amend('src/Application.elm', 'clicks = 0 }', 'clicks = 5 }')
+    // Nothing is told before the reload, which would take the page away from who has waited for it
+    await updated(seq)
+    await reloaded
+    await ready(page)
+    expect(await navigationType(page)).toBe('reload')
+    expect(await page.evaluate(() => window.__VITE_PLUGIN_ELM__.updates())).toEqual([
+      {
+        seq: seq + 1,
+        time: expect.any(Number),
+        kind: 'reload',
+        reason: 'Initial state or command of Application seems to be updated',
+      },
+      { seq: seq + 2, time: expect.any(Number), kind: 'load', file: '/src/Application.elm' },
+    ])
+    expect(await page.evaluate(() => window.__VITE_PLUGIN_ELM__.model())).toMatchObject({ clicks: 5 })
+  })
+
+  test('tells a compile error once, then the swap that fixes it', async () => {
+    const { page } = example
+    await open()
+    // Another Elm module on the page, which gets the error from Vite as well
+    await page.evaluate("import('/src/Hello.elm').then(() => {})")
+    const seq = await page.evaluate(() => window.__VITE_PLUGIN_ELM__.updates().at(-1)?.seq ?? 0)
+    expect((await updatesAfter(0)).map(({ kind, file }) => [kind, file])).toEqual([
+      ['load', '/src/Application.elm'],
+      ['load', '/src/Hello.elm'],
+    ])
+
+    const fine = '"Clicked " ++ String.fromInt model.clicks'
+    const broken = '"Clicked " ++ model.clicks'
+    await example.amend('src/Application.elm', fine, broken)
+    await updated(seq)
+    await page.locator('vite-error-overlay .window').waitFor()
+    expect(await updatesAfter(seq)).toEqual([
+      {
+        seq: seq + 1,
+        time: expect.any(Number),
+        kind: 'error',
+        reason: expect.stringMatching(/^-- TYPE MISMATCH -+ src\/Application\.elm\n/),
+      },
+    ])
+
+    await example.amend('src/Application.elm', broken, fine)
+    await updated(seq + 1)
+    expect(await updatesAfter(seq + 1)).toEqual([
+      { seq: seq + 2, time: expect.any(Number), kind: 'swap', file: '/src/Application.elm' },
+    ])
+  })
+
+  test('leaves out an error that is not of compiling Elm', async () => {
+    const { page } = example
+    const file = example.path('src/accepting.js')
+    await writeFile(file, 'export const accepting = true\nif (import.meta.hot) import.meta.hot.accept()\n')
+    const seq = await open()
+    await page.evaluate("import('/src/accepting.js').then(() => {})")
+    await writeFile(file, 'export const accepting = {{\nif (import.meta.hot) import.meta.hot.accept()\n')
+    // Vite tells the listeners of the error before it shows the overlay
+    await page.locator('vite-error-overlay .window').waitFor()
+    expect(await updatesAfter(seq)).toEqual([])
+    expect(await navigationType(page)).toBe('navigate')
   })
 })
 

@@ -127,7 +127,7 @@ Time.now |> Task.andThen (\_ -> Process.sleep 1000)
 
 On the dev server, `window.__VITE_PLUGIN_ELM__` reads the model and the Msgs of the Elm apps on the page, for you in the browser console and for tests.
 
-It can also help AI coding agents check what they built. Driving the page with a tool like Playwright, an agent can read the model rather than infer it from the DOM, wait for a state rather than a fixed time, see the order of Msgs, and read compile errors as JSON from [a file](#report-of-compile-errors).
+It can also help AI coding agents check what they built. Driving the page with a tool like Playwright, an agent can read the model rather than infer it from the DOM, wait for a state rather than a fixed time, see the order of Msgs, [wait for an edit to reach the page](#waiting-for-an-edit), and read compile errors as JSON from [a file](#report-of-compile-errors).
 
 ```js
 const elm = window.__VITE_PLUGIN_ELM__
@@ -182,6 +182,40 @@ declare global {
 await page.getByRole('button', { name: 'Next' }).click()
 await page.waitForFunction(() => window.__VITE_PLUGIN_ELM__.model<{ active: number }>().active === 300)
 ```
+
+### Waiting for an edit
+
+After a file is written, it takes a while until the page runs the new code, and checking the page before that checks the old code. `updates()` tells what the dev server has brought to the page, so there is something to wait for:
+
+```js
+elm.updates()
+// [
+//   { seq: 1, time: 1797190685517, kind: 'load', file: '/src/Main.elm' },
+//   { seq: 2, time: 1797190701204, kind: 'swap', file: '/src/Main.elm' },
+// ]
+```
+
+| `kind`   | What happened                                                 | Comes with                         |
+| -------- | ------------------------------------------------------------- | ---------------------------------- |
+| `load`   | An Elm module ran for the first time on the page              | `file`                             |
+| `swap`   | A new version of the module took over, and the state was kept | `file`                             |
+| `reload` | [HMR](#hot-module-replacement) reloaded the page              | `reason`, why it did               |
+| `error`  | Compiling failed                                              | `reason`, the message of the error |
+
+- `updates({ after? })` gives the latest 100 since the page loaded, oldest first. Pass a `seq` as `after` to get those that came later.
+- `seq` goes on through reloads of the tab. So take it before an edit, and wait for an update after it, whichever kind the edit brings:
+
+```ts
+const seq = await page.evaluate(() => window.__VITE_PLUGIN_ELM__.updates().at(-1)?.seq ?? 0)
+// ... write a file ...
+await page.waitForFunction((seq) => (window.__VITE_PLUGIN_ELM__?.updates({ after: seq }).length ?? 0) > 0, seq)
+const updates = await page.evaluate((seq) => window.__VITE_PLUGIN_ELM__.updates({ after: seq }), seq)
+```
+
+- `?.` is there as `window.__VITE_PLUGIN_ELM__` is gone while the page reloads.
+- A `reload` is told by the page after the reload, before its `load`s, so that waiting doesn't end right before the page goes away. A reload by Vite itself, e.g. for a JavaScript file that no module accepts, has no `reload`, and its `load`s follow the `seq` all the same.
+- A `swap` is told for every new version of a module, also while none of its apps run. A file that several modules on the page compile with brings one for each.
+- An `error` is a failure of loading a module, as compiling Elm is. Errors that Vite names another plugin for, e.g. of a broken JavaScript or CSS file, are left out. The whole of a compile error is in [the report](#report-of-compile-errors).
 
 ### Report of compile errors
 

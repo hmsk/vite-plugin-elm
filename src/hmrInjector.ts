@@ -64,6 +64,7 @@ if (import.meta.hot) {
     if (reason !== null) {
       sessionStorage.removeItem(reloadReasonKey)
       console.info("[vite-plugin-elm] Reloaded the page: " + reason)
+      if (devtools) devtools.note({ kind: 'reload', reason })
     }
   }
 
@@ -87,6 +88,13 @@ if (import.meta.hot) {
   // Vite reloads the page unless a module importing this one accepts the update
   import.meta.hot.on('vite:beforeFullReload', () => {
     if (reloadReason !== null && typeof sessionStorage !== 'undefined') sessionStorage.setItem(reloadReasonKey, reloadReason)
+  })
+
+  // Vite names the plugin of an error of transforming, and none for one of loading a module, which compiling Elm is.
+  // Every Elm module on the page gets the event, which the devtools note once
+  import.meta.hot.on('vite:error', (payload) => {
+    const { plugin, message } = payload.err
+    if (devtools && (!plugin || plugin === 'vite-plugin-elm')) devtools.note({ kind: 'error', reason: message }, payload)
   })
 
   import.meta.hot.on('hot-update-dependents', (data) => {
@@ -550,6 +558,16 @@ if (import.meta.hot) {
   }
 
   swapInstances(Elm)
+
+  if (devtools) {
+    // A version that ran on the page before has left its instances on disposing, even with none running
+    if (!(import.meta.hot.data && import.meta.hot.data.instances)) {
+      devtools.note({ kind: 'load', file: moduleFile })
+    } else if (reloadReason === null) {
+      // A swap that asks for a reload is told as the reload, by the page that follows
+      devtools.note({ kind: 'swap', file: moduleFile })
+    }
+  }
 }
 `
 
