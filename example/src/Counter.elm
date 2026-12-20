@@ -12,6 +12,9 @@ port attributeChanged : ({ name : String, value : Maybe String } -> msg) -> Sub 
 port propsChanged : (Decode.Value -> msg) -> Sub msg
 
 
+port connectedChanged : (Bool -> msg) -> Sub msg
+
+
 port countChanged : Int -> Cmd msg
 
 
@@ -29,6 +32,7 @@ type alias Model =
     { label : String
     , count : Int
     , step : Int
+    , connected : Bool
     }
 
 
@@ -46,6 +50,7 @@ init flags =
     ( { label = attribute "label" |> Maybe.withDefault "Count"
       , count = attribute "count" |> Maybe.andThen String.toInt |> Maybe.withDefault 0
       , step = decodeStep flags |> Maybe.withDefault 1
+      , connected = True
       }
     , Cmd.none
     )
@@ -60,6 +65,7 @@ type Msg
     = Increment
     | AttributeChanged { name : String, value : Maybe String }
     | PropsChanged Decode.Value
+    | ConnectedChanged Bool
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -82,6 +88,9 @@ update msg model =
         PropsChanged props ->
             ( { model | step = decodeStep props |> Maybe.withDefault model.step }, Cmd.none )
 
+        ConnectedChanged connected ->
+            ( { model | connected = connected }, Cmd.none )
+
 
 view : Model -> Html Msg
 view model =
@@ -92,8 +101,14 @@ view model =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions _ =
-    Sub.batch
-        [ attributeChanged AttributeChanged
-        , propsChanged PropsChanged
-        ]
+subscriptions model =
+    if model.connected then
+        Sub.batch
+            [ attributeChanged AttributeChanged
+            , propsChanged PropsChanged
+            , connectedChanged ConnectedChanged
+            ]
+
+    else
+        -- Out of the page, nothing keeps the program running but waiting to come back
+        connectedChanged ConnectedChanged

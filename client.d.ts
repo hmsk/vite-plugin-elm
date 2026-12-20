@@ -59,6 +59,7 @@ declare module '*.elm?element' {
     /** What init gets, the attributes by default */
     flags(): unknown
     connectedCallback(): void
+    disconnectedCallback(): void
     attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void
   }
 }

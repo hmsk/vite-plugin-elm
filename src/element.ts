@@ -21,6 +21,7 @@ export interface ElmElement extends HTMLElement {
   createRenderRoot(): HTMLElement | ShadowRoot
   flags(): unknown
   connectedCallback(): void
+  disconnectedCallback(): void
   attributeChangedCallback(attributeName: string): void
 }
 
@@ -35,12 +36,15 @@ const Base: typeof HTMLElement = typeof HTMLElement === 'undefined' ? (class {} 
  * them through `port attributeChanged : ({ name : String, value : Maybe String } -> msg) -> Sub msg` if it has. What
  * the program sends through other ports, the element dispatches as `CustomEvent`s of the same names. Values other than
  * strings go through `props`: its fields join the flags, and later ones go to `port propsChanged : (Value -> msg) -> Sub msg`.
+ * `port connectedChanged : (Bool -> msg) -> Sub msg` tells when the element leaves the page and comes back.
  * Subclasses may declare `observedAttributes` to watch and pass only those, or override `createRenderRoot` and `flags`.
  */
 export const toCustomElement = (program: ElmProgram): new () => ElmElement =>
   class extends Base implements ElmElement {
     #app: ElmApp | undefined
     #props: Record<string, unknown> | undefined
+    // What the program has been told, which a move in the page doesn't change
+    #connected = false
 
     constructor() {
       super()
@@ -88,7 +92,11 @@ export const toCustomElement = (program: ElmProgram): new () => ElmElement =>
 
     connectedCallback() {
       // Moving the element connects it again, while Elm keeps rendering in it
-      if (this.#app) return
+      if (this.#app) {
+        this.#sendConnected(true)
+        return
+      }
+      this.#connected = true
 
       // Elm replaces the node it is given
       const node = document.createElement('div')
@@ -108,12 +116,26 @@ export const toCustomElement = (program: ElmProgram): new () => ElmElement =>
       }
     }
 
+    disconnectedCallback() {
+      // Moving the element disconnects it and connects it again at once, so tell only if it stays out
+      queueMicrotask(() => {
+        if (!this.isConnected) this.#sendConnected(false)
+      })
+    }
+
     attributeChangedCallback(attributeName: string) {
       this.#sendAttribute(attributeName)
     }
 
     #observedAttributes() {
       return (this.constructor as { observedAttributes?: string[] }).observedAttributes
+    }
+
+    // Elm can't stop a program, but one told it's out of the page can turn its subscriptions off
+    #sendConnected(connected: boolean) {
+      if (this.#connected === connected) return
+      this.#connected = connected
+      this.#app?.ports?.connectedChanged?.send?.(connected)
     }
 
     #sendAttribute(attributeName: string) {

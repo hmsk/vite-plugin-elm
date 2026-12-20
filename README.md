@@ -322,31 +322,11 @@ customElements.define('elm-counter', Counter)
 <elm-counter label="Apples" count="3"></elm-counter>
 ```
 
-When an element connects, it runs the program with its attributes as flags, e.g. `{ "label": "Apples", "count": "3" }`. Names with dashes turn into camelCase: `max-count` is `maxCount`. Missing attributes are left out, so decode the flags from a `Json.Decode.Value` to handle that, or declare the attributes in a subclass.
+Use `Browser.element`, `Browser.sandbox` or `Html` as `main`, since `Browser.document` and `Browser.application` take over the whole page. On the dev server, HMR swaps the programs of the elements, as with `init`. For TypeScript, [`vite-plugin-elm/client`](#typescript) types the class as well.
 
-A subclass changes what the element passes and where the program renders:
+### Attributes
 
-```ts
-customElements.define(
-  'shadow-counter',
-  class extends Counter {
-    // Only these attributes, each of them in the flags, `null` when missing
-    static observedAttributes = ['label', 'count']
-
-    // Render into a shadow root, which keeps the styles of the page out. By default, it's the element itself
-    createRenderRoot() {
-      return this.attachShadow({ mode: 'open' })
-    }
-
-    // What init gets, instead of the attributes
-    flags() {
-      return { label: this.getAttribute('label') ?? 'Count' }
-    }
-  },
-)
-```
-
-A class can be defined only once, so define a subclass, even an empty one, to use the same program under another name.
+When an element connects, it runs the program with its attributes as flags, e.g. `{ "label": "Apples", "count": "3" }`. Names with dashes turn into camelCase: `max-count` is `maxCount`. Missing attributes are left out, so decode the flags from a `Json.Decode.Value` to handle that, or declare the attributes in a [subclass](#subclasses).
 
 The element sends later changes of attributes to the port `attributeChanged`, if the program has it:
 
@@ -354,15 +334,23 @@ The element sends later changes of attributes to the port `attributeChanged`, if
 port attributeChanged : ({ name : String, value : Maybe String } -> msg) -> Sub msg
 ```
 
-What the program sends through any other port, the element dispatches as a `CustomEvent` of the same name, which bubbles out of a shadow root as well:
-
-```elm
-port countChanged : Int -> Cmd msg
-```
+Attributes are strings, as the browser has them. The plugin doesn't guess what `"3"` or `""` means, so decode them in Elm, or give init other values by overriding `flags` in a subclass:
 
 ```ts
-document.querySelector('elm-counter').addEventListener('countChanged', (event) => console.log(event.detail))
+class extends Counter {
+  flags() {
+    return {
+      label: this.getAttribute('label') ?? 'Count',
+      count: Number(this.getAttribute('count') ?? 0),
+      disabled: this.hasAttribute('disabled'),
+    }
+  }
+}
 ```
+
+Later changes still come to `attributeChanged` as strings.
+
+### Props
 
 Values other than strings, like numbers, lists or records, go through `props` of the element, which frameworks set as a property, e.g. `<elm-counter .props=${{ step: 5 }}>` in Lit. Until the element connects, the fields of props join the flags, winning over attributes of the same names. After that, the element sends what's set to the port `propsChanged`, if the program has it:
 
@@ -377,9 +365,87 @@ counter.props = { step: 10 } // To the port
 port propsChanged : (Json.Decode.Value -> msg) -> Sub msg
 ```
 
-To send to other ports, use `ports` of the element once it has connected: `element.ports.somePort.send(value)`. For TypeScript, [`vite-plugin-elm/client`](#typescript) types the class as well.
+### Events
 
-On the dev server, HMR swaps the programs of the elements, as with `init`. Use `Browser.element`, `Browser.sandbox` or `Html` as `main`, since `Browser.document` and `Browser.application` take over the whole page. Elm can't stop a running program, so a program keeps running after its element is removed. An element moved in the page keeps its program.
+What the program sends through any other port, the element dispatches as a `CustomEvent` of the same name, which bubbles out of a shadow root as well:
+
+```elm
+port countChanged : Int -> Cmd msg
+```
+
+```ts
+document.querySelector('elm-counter').addEventListener('countChanged', (event) => console.log(event.detail))
+```
+
+To send to other ports, use `ports` of the element once it has connected: `element.ports.somePort.send(value)`.
+
+### Subclasses
+
+A subclass changes what the element passes and where the program renders:
+
+```ts
+customElements.define(
+  'shadow-counter',
+  class extends Counter {
+    // Only these attributes, each of them in the flags, `null` when missing
+    static observedAttributes = ['label', 'count']
+
+    // Where the program renders. By default, it's the element itself
+    createRenderRoot() {
+      return this.attachShadow({ mode: 'open' })
+    }
+
+    // What init gets, instead of the attributes and props
+    flags() {
+      return { label: this.getAttribute('label') ?? 'Count' }
+    }
+  },
+)
+```
+
+A class can be defined only once, so define a subclass, even an empty one, to use the same program under another name. A subclass overriding `connectedCallback`, `disconnectedCallback` or `attributeChangedCallback` has to call `super`'s.
+
+### Shadow DOM
+
+A shadow root keeps the styles of the page out, so bring the styles in. Vite gives a CSS file as a string with `?inline`:
+
+```ts
+import css from './counter.css?inline'
+
+const sheet = new CSSStyleSheet()
+sheet.replaceSync(css)
+
+customElements.define(
+  'shadow-counter',
+  class extends Counter {
+    createRenderRoot() {
+      const root = this.attachShadow({ mode: 'open' })
+      root.adoptedStyleSheets = [sheet]
+      return root
+    }
+  },
+)
+```
+
+`Browser.Dom.focus`, `blur`, `getElement`, `getViewportOf` and `setViewportOf` find elements by id in the document, which doesn't look into shadow roots. In a shadow root, they fail with `NotFound`. Render into the element itself if the program needs them.
+
+### Leaving the page
+
+Elm can't stop a running program, so a program keeps running after its element is removed. The element tells the program through the port `connectedChanged`, if the program has it: `False` when the element leaves the page, and `True` when it comes back. An element moved in the page keeps its program, and isn't told.
+
+```elm
+port connectedChanged : (Bool -> msg) -> Sub msg
+
+
+subscriptions model =
+    if model.connected then
+        Sub.batch [ Time.every 1000 Tick, connectedChanged ConnectedChanged ]
+
+    else
+        connectedChanged ConnectedChanged
+```
+
+A program with no subscriptions but this, and no task running, waits for nothing else, so the browser can free it with the element in a build. On the dev server, HMR and devtools keep hold of the programs they know.
 
 ## Combine multiple main files (Experimental)
 

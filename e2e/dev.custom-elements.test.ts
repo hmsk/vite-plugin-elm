@@ -109,6 +109,55 @@ describe('custom elements', () => {
     expect(await page.locator('elm-counter').getByRole('button').count()).toBe(1)
   })
 
+  test('tells the program when the element leaves the page and comes back, but not when it moves', async () => {
+    const { page } = example
+    await page.getByText('Apples: 3').waitFor()
+    const sent = await page.evaluate(async () => {
+      const element = document.querySelector('elm-counter') as HTMLElement & {
+        ports: Record<string, { send: (value: unknown) => void }>
+      }
+      const sent: unknown[] = []
+      const port = element.ports.connectedChanged
+      const send = port.send
+      port.send = (value) => {
+        sent.push(value)
+        send(value)
+      }
+      const tick = () => new Promise((resolve) => setTimeout(resolve))
+      document.body.appendChild(element)
+      await tick()
+      element.remove()
+      await tick()
+      document.body.appendChild(element)
+      return sent
+    })
+    expect(sent).toEqual([false, true])
+  })
+
+  test('lets the program stop listening while the element is out of the page', async () => {
+    const { page } = example
+    await page.getByText('Apples: 3').waitFor()
+    await page.evaluate(async () => {
+      const element = document.querySelector('elm-counter')!
+      const tick = () => new Promise((resolve) => setTimeout(resolve))
+      element.remove()
+      await tick()
+      // Counter.elm turns its subscriptions off, so this change goes nowhere
+      element.setAttribute('label', 'Hidden')
+      await tick()
+      document.getElementById('counters')!.prepend(element)
+      // Elm renders on animation frames
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    })
+    expect(await page.getByText('Hidden: 3').count()).toBe(0)
+    await page.getByText('Apples: 3').waitFor()
+    await page
+      .locator('elm-counter')
+      .first()
+      .evaluate((element) => element.setAttribute('label', 'Back'))
+    await page.getByText('Back: 3').waitFor()
+  })
+
   describe('HMR', () => {
     test('swaps the programs of the elements, keeping their state', async () => {
       const { page } = example
