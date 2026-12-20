@@ -26,6 +26,7 @@ export default defineConfig(({ command }) => {
           main: resolve(import.meta.dirname, 'index.html'),
           application: resolve(import.meta.dirname, 'application.html'),
           elements: resolve(import.meta.dirname, 'elements.html'),
+          customElements: resolve(import.meta.dirname, 'custom-elements.html'),
           raw: resolve(import.meta.dirname, 'raw.html'),
           worker: resolve(import.meta.dirname, 'worker.html'),
         },

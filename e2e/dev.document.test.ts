@@ -99,23 +99,23 @@ describe('Browser.document', () => {
     test('compiles again when elm.json changes, like by `elm install`', async () => {
       const { page } = example
       await page.getByLabel('Clickable').click()
-      // elm/json is only an indirect dependency, so Elm doesn't let Hello.elm import it
-      await example.amend('src/Hello.elm', 'import Message', 'import Json.Encode\nimport Message')
+      // elm/virtual-dom is only an indirect dependency, so Elm doesn't let Hello.elm import it
+      await example.amend('src/Hello.elm', 'import Message', 'import VirtualDom\nimport Message')
       await example.amend(
         'src/Hello.elm',
         'text "This page works with Browser.document"',
-        'text (Json.Encode.encode 0 (Json.Encode.string "Encoded with elm/json"))',
+        'VirtualDom.text "Rendered with elm/virtual-dom"',
       )
       const overlay = page.locator('vite-error-overlay .window')
       await overlay.waitFor()
-      expect(await overlay.textContent()).toContain('elm/json')
+      expect(await overlay.textContent()).toContain('You are trying to import a `VirtualDom` module')
 
       await example.amend(
         'elm.json',
-        '"hmsk/elm-vite-plugin-helper": "1.0.1"\n        },\n        "indirect": {\n            "elm/json": "1.1.3",',
-        '"hmsk/elm-vite-plugin-helper": "1.0.1",\n            "elm/json": "1.1.3"\n        },\n        "indirect": {',
+        '"hmsk/elm-vite-plugin-helper": "1.0.1"\n        },\n        "indirect": {\n            "elm/virtual-dom": "1.0.2"\n        }',
+        '"hmsk/elm-vite-plugin-helper": "1.0.1",\n            "elm/virtual-dom": "1.0.2"\n        },\n        "indirect": {}',
       )
-      await page.getByText('"Encoded with elm/json"').waitFor()
+      await page.getByText('Rendered with elm/virtual-dom').waitFor()
       expect(await navigationType(page)).toBe('navigate')
       await page.getByText("I'm clicked").waitFor()
     })

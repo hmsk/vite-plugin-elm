@@ -28,6 +28,17 @@ describe.each<{ name: string; env: Record<string, string> }>([
     })
   })
 
+  describe('custom elements', () => {
+    test('seems to be working', async () => {
+      const { page } = example
+      await example.goto('/custom-elements.html')
+      await page.getByText('Apples: 3').waitFor()
+      await page.getByText('Shadow: 0').waitFor()
+      await page.locator('elm-counter').getByRole('button').click()
+      await page.getByText('elm-counter counted 4').waitFor()
+    })
+  })
+
   describe('Browser.application', () => {
     beforeEach(async () => {
       await example.goto('/application')

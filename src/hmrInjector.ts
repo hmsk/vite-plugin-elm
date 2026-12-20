@@ -48,6 +48,8 @@ if (import.meta.hot) {
 
   const instances = import.meta.hot.data ? import.meta.hot.data.instances || {} : {}
   let uid = import.meta.hot.data ? import.meta.hot.data.uid || 0 : 0
+  // The \`Elm\` of earlier versions, which JavaScript importing this module still holds
+  const staleNamespaces = import.meta.hot.data ? import.meta.hot.data.staleNamespaces || [] : []
 
   // What every load and swap does goes to console.debug, which browsers hide by default, as Vite's own does.
   // Then what's left in the console is what differs: why the page reloads, a removed port or module, and errors
@@ -94,6 +96,7 @@ if (import.meta.hot) {
   import.meta.hot.dispose((data) => {
     data.instances = instances
     data.uid = uid
+    data.staleNamespaces = [...staleNamespaces, Elm]
 
     // Vite disposes before the next version is compiled, which may fail, so keep running until that one takes over
     data.deactivate = () => {
@@ -534,6 +537,11 @@ if (import.meta.hot) {
 
     findPublicModules(Elm).forEach((m) => {
       wrapPublicModule(m.path, m.module)
+      // Programs started later through an earlier \`Elm\`, e.g. by a custom element connecting, run this version
+      staleNamespaces.forEach((namespace) => {
+        const stale = getAt(m.path.split('.'), namespace)
+        if (stale) stale.init = m.module.init
+      })
     })
   }
 

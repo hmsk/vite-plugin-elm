@@ -308,6 +308,56 @@ Html.img [ Html.Attributes.src <| VitePluginHelper.asset "/assets/logo.png?inlin
 
 `VitePluginHelper.asset` takes only a string literal as well. Vite resolves assets at build time, so a path built from variables or `++` stops the compilation with an error.
 
+## Custom elements
+
+Import an Elm file with `?element=` to define a [custom element](https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_custom_elements) of its program:
+
+```ts
+import './Counter.elm?element=elm-counter'
+```
+
+```html
+<elm-counter label="Apples" count="3"></elm-counter>
+```
+
+Or define one with `defineElement`, which takes options:
+
+```ts
+import { defineElement } from 'vite-plugin-elm/element'
+import { Elm } from './Counter.elm'
+
+defineElement('elm-counter', Elm.Counter, {
+  // Attributes to pass and watch. By default, all of them
+  attributes: ['label', 'count'],
+  // Render into an open shadow root, which keeps the styles of the page out (Default: false)
+  shadow: true,
+  // What init gets as flags, instead of the attributes
+  // flags: (element) => ({ label: element.getAttribute('label') }),
+})
+```
+
+When an element connects, it runs the program with its attributes as flags, e.g. `{ "label": "Apples", "count": "3" }`. Names with dashes turn into camelCase: `max-count` is `maxCount`. A missing attribute is `null` if it's in `attributes`. Without `attributes`, it's left out of the flags, so decode the flags from a `Json.Decode.Value` to handle that.
+
+The element sends later changes of attributes to the port `attributeChanged`, if the program has it:
+
+```elm
+port attributeChanged : ({ name : String, value : Maybe String } -> msg) -> Sub msg
+```
+
+What the program sends through any other port, the element dispatches as a `CustomEvent` of the same name, which bubbles out of a shadow root as well:
+
+```elm
+port countChanged : Int -> Cmd msg
+```
+
+```ts
+document.querySelector('elm-counter').addEventListener('countChanged', (event) => console.log(event.detail))
+```
+
+To send to other ports, use `ports` of the element once it has connected: `element.ports.somePort.send(value)`.
+
+On the dev server, HMR swaps the programs of the elements, as with `init`. Use `Browser.element`, `Browser.sandbox` or `Html` as `main`, since `Browser.document` and `Browser.application` take over the whole page. Elm can't stop a running program, so a program keeps running after its element is removed. An element moved in the page keeps its program.
+
 ## Combine multiple main files (Experimental)
 
 By passing importing paths via the `with` URL-ish parameter(s), the plugin compiles multiple main files in a single compilation process. This results in a single Elm export that contains multiple properties, each corresponding to a given main file. This feature helps reduce the bundle size when compared to importing each file separately because common modules and Elm core code are not repeated.

@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, test } from 'vitest'
 import { Elm } from './example/src/Hello.elm'
 import { Elm as Combined } from './example/src/Description.elm?with=./AnotherDescription.elm'
+import { defineElement } from './src/element.js'
 
 describe('client.d.ts', () => {
   test('types the programs of an imported Elm file', () => {
@@ -26,5 +27,12 @@ describe('client.d.ts', () => {
     app.ports.toElm.send('message')
     // @ts-expect-error A callback takes what Elm sends
     app.ports.fromElm.subscribe('not a callback')
+  })
+
+  test('defines a custom element of a program', () => {
+    defineElement('my-hello', Elm.Hello)
+    defineElement('my-home', Elm.Pages.Home, { attributes: ['title'], shadow: true })
+    // @ts-expect-error Attributes are given by their names
+    defineElement('my-hello', Elm.Hello, { attributes: 'title' })
   })
 })

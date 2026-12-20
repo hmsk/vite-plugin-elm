@@ -1,7 +1,8 @@
+import { readFileSync } from 'fs'
 import { basename, join, normalize, relative, resolve } from 'path'
 import { isFileLoadingAllowed, normalizePath, type EnvironmentModuleNode, type Plugin } from 'vite'
 import { compile, findClosestElmJson } from './compiler.js'
-import { findLocalDependencies } from './dependencies.js'
+import { findLocalDependencies, parseModuleName } from './dependencies.js'
 import { ElmCompileError } from './elmMake.js'
 import { injectHMR } from './hmrInjector.js'
 import { acquireLock } from './mutex.js'
@@ -18,12 +19,26 @@ const parseImportId = (id: string) => {
   const pathname = parsedId.pathname
   const valid = pathname.endsWith('.elm') && !parsedId.searchParams.has('raw')
   const withParams = parsedId.searchParams.getAll('with')
+  const elementName = parsedId.searchParams.get('element')
 
   return {
     valid,
     pathname,
     withParams,
+    elementName,
   }
+}
+
+// `?element=my-counter` defines a custom element of the main module, with the runtime users may import themselves
+const elementRuntime = 'vite-plugin-elm/element'
+const defineElement = (pathname: string, elementName: string): string => {
+  if (!elementName) throw new Error(`?element= needs the name of a custom element to define, e.g. ?element=my-counter`)
+  const moduleName = parseModuleName(readFileSync(pathname, 'utf8'))
+  if (!moduleName) throw new Error(`Could not read the module name of ${viteProjectPath(pathname)}`)
+  return `
+import { defineElement as __vitePluginElmDefineElement } from ${JSON.stringify(elementRuntime)}
+__vitePluginElmDefineElement(${JSON.stringify(elementName)}, Elm.${moduleName})
+`
 }
 
 export type { InputOptions as Options }
@@ -39,6 +54,10 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
   return {
     name: 'vite-plugin-elm',
     enforce: 'pre',
+    config() {
+      // Pre-bundling it on finding the import in an Elm module would reload the page
+      return { optimizeDeps: { exclude: [elementRuntime] } }
+    },
     configResolved(resolvedConfig) {
       // The command, not NODE_ENV, as tools like Vitest set NODE_ENV=test, which `vite build` keeps
       options = parseOptions(userOptions, resolvedConfig.command === 'build')
@@ -87,8 +106,9 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       }
     },
     async load(id) {
-      const { valid, pathname, withParams } = parseImportId(id)
+      const { valid, pathname, withParams, elementName } = parseImportId(id)
       if (!valid) return
+      const elementDefinition = elementName === null ? '' : defineElement(pathname, elementName)
 
       const accompanies = await Promise.all(
         withParams.map(async (accompany) => {
@@ -147,10 +167,11 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
           for (const file of [...dependencies, ...elmJsons]) this.addWatchFile(file)
         }
 
+        const code = options.isBuild
+          ? compiled
+          : trimDebugMessage(injectHMR(compiled, dependencies.map(hmrDependencyId), { devtools: options.devtools }))
         return {
-          code: options.isBuild
-            ? compiled
-            : trimDebugMessage(injectHMR(compiled, dependencies.map(hmrDependencyId), { devtools: options.devtools })),
+          code: code + elementDefinition,
           map: null,
           moduleType: 'js',
         }
