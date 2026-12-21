@@ -1,5 +1,7 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import react from '@vitejs/plugin-react'
 import plugin from 'vite-plugin-elm'
 import { transform } from 'elm-optimize-level-2'
 
@@ -15,7 +17,12 @@ export default defineConfig(({ command }) => {
     })
 
   return {
-    plugins: [elmPlugin()],
+    plugins: [
+      elmPlugin(),
+      // For custom elements of Elm in Vue and React
+      vue({ template: { compilerOptions: { isCustomElement: (tag) => tag.startsWith('elm-') } } }),
+      react(),
+    ],
     worker: {
       format: 'es' as const,
       plugins: () => [elmPlugin()],
@@ -26,6 +33,9 @@ export default defineConfig(({ command }) => {
           main: resolve(import.meta.dirname, 'index.html'),
           application: resolve(import.meta.dirname, 'application.html'),
           elements: resolve(import.meta.dirname, 'elements.html'),
+          customElements: resolve(import.meta.dirname, 'custom-elements.html'),
+          customElementsVue: resolve(import.meta.dirname, 'custom-elements-vue.html'),
+          customElementsReact: resolve(import.meta.dirname, 'custom-elements-react.html'),
           raw: resolve(import.meta.dirname, 'raw.html'),
           worker: resolve(import.meta.dirname, 'worker.html'),
         },

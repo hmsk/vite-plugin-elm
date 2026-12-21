@@ -308,6 +308,185 @@ Html.img [ Html.Attributes.src <| VitePluginHelper.asset "/assets/logo.png?inlin
 
 `VitePluginHelper.asset` takes only a string literal as well. Vite resolves assets at build time, so a path built from variables or `++` stops the compilation with an error.
 
+## Custom elements
+
+Import an Elm file with `?element` to get the class of a [custom element](https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_custom_elements) running its program, and define it with a name:
+
+```ts
+import Counter from './Counter.elm?element'
+
+customElements.define('elm-counter', Counter)
+```
+
+```html
+<elm-counter label="Apples" count="3"></elm-counter>
+```
+
+Use `Browser.element`, `Browser.sandbox` or `Html` as `main`, since `Browser.document` and `Browser.application` take over the whole page. On the dev server, HMR swaps the programs of the elements, as with `init`. With [`?with=`](#combine-multiple-main-files-experimental), put `element` last: `./Counter.elm?with=./Another.elm&element` gives the element of `Counter.elm`.
+
+For TypeScript, [`vite-plugin-elm/client`](#typescript) types the class. Tell TypeScript the name and the events as well:
+
+```ts
+declare global {
+  interface HTMLElementTagNameMap {
+    'elm-counter': Counter
+  }
+  interface HTMLElementEventMap {
+    countChanged: CustomEvent<number>
+  }
+}
+```
+
+### Attributes
+
+When an element connects, it runs the program with its attributes as flags, e.g. `{ "label": "Apples", "count": "3" }`. Names with dashes turn into camelCase: `max-count` is `maxCount`. Missing attributes are left out, so decode the flags from a `Json.Decode.Value` to handle that, or declare the attributes in a [subclass](#subclasses) and take each as a `Maybe String`.
+
+The element sends later changes of attributes to the port `attributeChanged`, if the program has it, with the names in camelCase and `Nothing` for a removed attribute:
+
+```elm
+port attributeChanged : ({ name : String, value : Maybe String } -> msg) -> Sub msg
+```
+
+Attributes are strings, as the browser has them. The plugin doesn't guess what `"3"` or `""` means, so decode them in Elm, or give init other values by overriding `flags` in a subclass:
+
+```ts
+customElements.define(
+  'typed-counter',
+  class extends Counter {
+    flags() {
+      return {
+        ...this.props,
+        label: this.getAttribute('label') ?? 'Count',
+        count: Number(this.getAttribute('count') ?? 0),
+        disabled: this.hasAttribute('disabled'),
+      }
+    }
+  },
+)
+```
+
+An overriding `flags` leaves out props unless it takes `this.props`, as above. Later changes still come to `attributeChanged` as strings.
+
+### Props
+
+Values other than strings, like numbers, lists or records, go through `props` of the element, which frameworks set as a property, e.g. `<elm-counter .props=${{ step: 5 }}>` in Lit. Until the element connects, the fields of props join the flags, winning over attributes of the same names. After that, the element sends what's set to the port `propsChanged`, if the program has it:
+
+```ts
+const counter = document.createElement('elm-counter')
+counter.props = { step: 5 } // In the flags: { "step": 5 }
+document.body.append(counter)
+counter.props = { step: 10 } // To the port
+```
+
+```elm
+port propsChanged : (Json.Decode.Value -> msg) -> Sub msg
+```
+
+Don't declare `props` as a field in a subclass. A field hides what the element does when props are set, and TypeScript rejects it.
+
+### Events
+
+What the program sends through any other port, the element dispatches as a `CustomEvent` of the same name with what's sent as `detail`. It bubbles, out of shadow roots the element is in as well. Name ports apart from events of the browser like `click` or `change`, which listeners would take for those:
+
+```elm
+port countChanged : Int -> Cmd msg
+```
+
+```ts
+document.querySelector('elm-counter')?.addEventListener('countChanged', (event) => console.log(event.detail))
+```
+
+To send to other ports, use `ports` of the element once it has connected: `element.ports?.somePort?.send(value)`.
+
+### In Vue and React
+
+Define the element before the framework renders it, so the framework sees `props` on the element and sets it as a property. In Vue, tell the compiler the element isn't a Vue component:
+
+```ts
+// vite.config.ts
+vue({ template: { compilerOptions: { isCustomElement: (tag) => tag.startsWith('elm-') } } })
+```
+
+```vue
+<elm-counter label="Vue" :props="{ step }" @countChanged="(event) => (counted = event.detail)"></elm-counter>
+```
+
+React 19 listens to the event named as what follows `on`, so write `oncountChanged` for `countChanged`:
+
+```jsx
+<elm-counter label="React" props={{ step }} oncountChanged={(event) => setCounted(event.detail)} />
+```
+
+Written inline as above, `props` is a new object on every render, which the element sends to `propsChanged` each time. Keep the object in state or memoize it if that matters. [`/example`](/example) has both, in `custom-elements-vue.html` and `custom-elements-react.html`.
+
+### Subclasses
+
+A subclass changes what the element passes and where the program renders:
+
+```ts
+customElements.define(
+  'shadow-counter',
+  class extends Counter {
+    // Only these attributes, each of them in the flags, `null` when missing
+    static observedAttributes = ['label', 'count']
+
+    // Where the program renders. By default, it's the element itself
+    createRenderRoot() {
+      return this.attachShadow({ mode: 'open' })
+    }
+
+    // What init gets, instead of the attributes and props
+    flags() {
+      return { label: this.getAttribute('label') ?? 'Count' }
+    }
+  },
+)
+```
+
+A class can be defined only once, so define a subclass, even an empty one, to use the same program under another name. A subclass overriding `connectedCallback`, `disconnectedCallback` or `attributeChangedCallback` has to call `super`'s.
+
+### Shadow DOM
+
+A shadow root keeps the styles of the page out, so bring the styles in. Vite gives a CSS file as a string with `?inline`:
+
+```ts
+import css from './counter.css?inline'
+
+const sheet = new CSSStyleSheet()
+sheet.replaceSync(css)
+
+customElements.define(
+  'shadow-counter',
+  class extends Counter {
+    createRenderRoot() {
+      const root = this.attachShadow({ mode: 'open' })
+      root.adoptedStyleSheets = [sheet]
+      return root
+    }
+  },
+)
+```
+
+`Browser.Dom.focus`, `blur`, `getElement`, `getViewportOf` and `setViewportOf` find elements by id in the document, which doesn't look into shadow roots. In a shadow root, they fail with `NotFound`. Render into the element itself if the program needs them. Then, elements on a page share ids, so give each element's ids something of its own, like an attribute, or they find the first element's.
+
+### Leaving the page
+
+Elm can't stop a running program, so a program keeps running after its element is removed. The element tells the program through the port `connectedChanged`, if the program has it: `False` when the element leaves the page, and `True` when it comes back. Meanwhile, the element holds changes of attributes and props, and sends them after `True`. An element moved in the page keeps its program, and isn't told.
+
+```elm
+port connectedChanged : (Bool -> msg) -> Sub msg
+
+
+subscriptions model =
+    if model.connected then
+        Sub.batch [ Time.every 1000 Tick, connectedChanged ConnectedChanged ]
+
+    else
+        connectedChanged ConnectedChanged
+```
+
+A program with no subscriptions but this, and no task running, waits for nothing else, so the browser can free it with the element in a build. On the dev server, HMR and devtools keep hold of the programs they know.
+
 ## Combine multiple main files (Experimental)
 
 By passing importing paths via the `with` URL-ish parameter(s), the plugin compiles multiple main files in a single compilation process. This results in a single Elm export that contains multiple properties, each corresponding to a given main file. This feature helps reduce the bundle size when compared to importing each file separately because common modules and Elm core code are not repeated.

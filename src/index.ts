@@ -1,7 +1,9 @@
+import { readFileSync } from 'fs'
 import { basename, join, normalize, relative, resolve } from 'path'
+import { fileURLToPath } from 'url'
 import { isFileLoadingAllowed, normalizePath, type EnvironmentModuleNode, type Plugin } from 'vite'
 import { compile, findClosestElmJson } from './compiler.js'
-import { findLocalDependencies } from './dependencies.js'
+import { findLocalDependencies, parseModuleName } from './dependencies.js'
 import { ElmCompileError } from './elmMake.js'
 import { injectHMR } from './hmrInjector.js'
 import { acquireLock } from './mutex.js'
@@ -18,12 +20,27 @@ const parseImportId = (id: string) => {
   const pathname = parsedId.pathname
   const valid = pathname.endsWith('.elm') && !parsedId.searchParams.has('raw')
   const withParams = parsedId.searchParams.getAll('with')
+  const isElement = parsedId.searchParams.has('element')
 
   return {
     valid,
     pathname,
     withParams,
+    isElement,
   }
+}
+
+// `?element` exports the class of a custom element running the main module, with the runtime made for that. The id
+// isn't a bare import, which Vite would resolve from the Elm file and pre-bundle, and it's resolved to the plugin's own
+const elementRuntime = '/@vite-plugin-elm/element'
+const elementRuntimePath = fileURLToPath(new URL('./element.js', import.meta.url))
+const exportCustomElement = (pathname: string): string => {
+  const moduleName = parseModuleName(readFileSync(pathname, 'utf8'))
+  if (!moduleName) throw new Error(`Could not read the module name of ${viteProjectPath(pathname)}`)
+  return `
+import { toCustomElement as __vitePluginElmToCustomElement } from ${JSON.stringify(elementRuntime)}
+export default __vitePluginElmToCustomElement(Elm.${moduleName})
+`
 }
 
 export type { InputOptions as Options }
@@ -44,6 +61,7 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       options = parseOptions(userOptions, resolvedConfig.command === 'build')
     },
     async resolveId(source, importer, options) {
+      if (source === elementRuntime) return elementRuntimePath
       if (!importer || !source.includes('.elm')) return null
       const { valid, withParams } = parseImportId(source)
       if (!valid || withParams.length === 0) return null
@@ -87,7 +105,7 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       }
     },
     async load(id) {
-      const { valid, pathname, withParams } = parseImportId(id)
+      const { valid, pathname, withParams, isElement } = parseImportId(id)
       if (!valid) return
 
       const accompanies = await Promise.all(
@@ -141,16 +159,19 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
           throw e
         }
         await report()
+        // Once Elm has checked the module declaration
+        const customElement = isElement ? exportCustomElement(pathname) : ''
 
         // Apparently `addWatchFile` may not exist: https://github.com/hmsk/vite-plugin-elm/pull/36
         if (this.addWatchFile) {
           for (const file of [...dependencies, ...elmJsons]) this.addWatchFile(file)
         }
 
+        const code = options.isBuild
+          ? compiled
+          : trimDebugMessage(injectHMR(compiled, dependencies.map(hmrDependencyId), { devtools: options.devtools }))
         return {
-          code: options.isBuild
-            ? compiled
-            : trimDebugMessage(injectHMR(compiled, dependencies.map(hmrDependencyId), { devtools: options.devtools })),
+          code: code + customElement,
           map: null,
           moduleType: 'js',
         }

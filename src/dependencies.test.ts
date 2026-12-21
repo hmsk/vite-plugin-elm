@@ -3,7 +3,23 @@ import { tmpdir } from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { findLocalDependencies, parseImports } from './dependencies.js'
+import { findLocalDependencies, parseImports, parseModuleName } from './dependencies.js'
+
+describe('parseModuleName', () => {
+  it('reads the declared name', () => {
+    expect(parseModuleName('module Pages.Home exposing (main)\n\nimport Html\n')).toBe('Pages.Home')
+  })
+
+  it('reads port modules, and declarations after comments or over lines', () => {
+    expect(
+      parseModuleName('{-| Doc -}\n-- module Fake exposing (main)\nport module\n    Counter exposing (main)\n'),
+    ).toBe('Counter')
+  })
+
+  it('takes Main without a declaration', () => {
+    expect(parseModuleName('import Html\n\nmain = Html.text "hi"\n')).toBe('Main')
+  })
+})
 
 describe('parseImports', () => {
   it('reads imports with aliases and exposing lists', () => {

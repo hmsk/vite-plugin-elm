@@ -1,6 +1,8 @@
 import { describe, expectTypeOf, test } from 'vitest'
 import { Elm } from './example/src/Hello.elm'
 import { Elm as Combined } from './example/src/Description.elm?with=./AnotherDescription.elm'
+import Counter from './example/src/Counter.elm?element'
+import CombinedCounter from './example/src/Counter.elm?with=./Description.elm&element'
 
 describe('client.d.ts', () => {
   test('types the programs of an imported Elm file', () => {
@@ -26,5 +28,40 @@ describe('client.d.ts', () => {
     app.ports.toElm.send('message')
     // @ts-expect-error A callback takes what Elm sends
     app.ports.fromElm.subscribe('not a callback')
+  })
+
+  test('gives the class of a custom element', () => {
+    customElements.define('elm-counter', Counter)
+    customElements.define(
+      'shadow-counter',
+      class extends Counter {
+        static observedAttributes = ['label']
+        createRenderRoot() {
+          return this.attachShadow({ mode: 'open' })
+        }
+        flags() {
+          return { label: this.getAttribute('label') }
+        }
+      },
+    )
+    customElements.define('combined-counter', CombinedCounter)
+    customElements.define(
+      'as-const-counter',
+      class extends Counter {
+        static observedAttributes = ['label', 'count'] as const
+      },
+    )
+    class _Fielded extends Counter {
+      // @ts-expect-error A field would hide the accessor of props
+      props: { step: number } | undefined = undefined
+    }
+    const counter = new Counter()
+    expectTypeOf(counter).toMatchTypeOf<HTMLElement>()
+    counter.ports?.countChanged.subscribe((count: number) => expectTypeOf(count).toBeNumber())
+    counter.props = { step: 5, items: ['a', 'b'] }
+    // @ts-expect-error Props are an object of fields for the flags
+    counter.props = 5
+    // @ts-expect-error The program isn't running until the element connects
+    counter.ports.countChanged.send(1)
   })
 })

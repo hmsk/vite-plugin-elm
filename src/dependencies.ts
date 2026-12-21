@@ -33,9 +33,10 @@ const blankComments = (source: string): string => {
   return result
 }
 
-// Module names imported by an Elm module. Only reads its header, i.e. the module declaration and imports.
-export const parseImports = (source: string): string[] => {
-  // A top-level construct starts at column 0, and continues on indented lines
+const MODULE_DECLARATION = /^(?:(?:port|effect)\s+)?module\s+/
+
+// Top-level constructs, which start at column 0, and continue on indented lines
+const statementsOf = (source: string): string[] => {
   const statements: string[] = []
   for (const line of blankComments(source.replace(/\r\n?/g, '\n')).split('\n')) {
     if (line.trim() === '') continue
@@ -45,10 +46,21 @@ export const parseImports = (source: string): string[] => {
       statements.push(line)
     }
   }
+  return statements
+}
 
+// The name an Elm module declares, which is its path in the exported `Elm`. Without a declaration, it's Main
+export const parseModuleName = (source: string): string | undefined => {
+  const [first = ''] = statementsOf(source)
+  const declaration = first.match(MODULE_DECLARATION)
+  return declaration ? first.slice(declaration[0].length).match(MODULE_NAME)?.[0] : 'Main'
+}
+
+// Module names imported by an Elm module. Only reads its header, i.e. the module declaration and imports.
+export const parseImports = (source: string): string[] => {
   const imports: string[] = []
-  for (const statement of statements) {
-    if (/^(?:(?:port|effect)\s+)?module\s/.test(statement)) continue
+  for (const statement of statementsOf(source)) {
+    if (MODULE_DECLARATION.test(statement)) continue
     const imported = statement.match(/^import\s+(.*)/)?.[1].match(MODULE_NAME)?.[0]
     // The first declaration ends the header
     if (!imported) break
