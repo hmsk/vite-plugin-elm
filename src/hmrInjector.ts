@@ -346,7 +346,11 @@ if (import.meta.hot) {
         const port = elm.ports[portName]
         portSends[portName] = port.send
         elm.ports[portName] = Object.assign(port, {
-          send: (val) => portSends[portName].call(port, val)
+          send: (val) => {
+            // A swap removes the ports the new code doesn't use
+            if (!portSends[portName]) return console.warn("[vite-plugin-elm] ports." + portName + ".send: the port was removed")
+            return portSends[portName].call(port, val)
+          }
         })
       })
     }

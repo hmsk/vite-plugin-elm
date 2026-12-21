@@ -2,6 +2,7 @@ import { describe, expectTypeOf, test } from 'vitest'
 import { Elm } from './example/src/Hello.elm'
 import { Elm as Combined } from './example/src/Description.elm?with=./AnotherDescription.elm'
 import Counter from './example/src/Counter.elm?element'
+import CombinedCounter from './example/src/Counter.elm?with=./Description.elm&element'
 
 describe('client.d.ts', () => {
   test('types the programs of an imported Elm file', () => {
@@ -43,6 +44,17 @@ describe('client.d.ts', () => {
         }
       },
     )
+    customElements.define('combined-counter', CombinedCounter)
+    customElements.define(
+      'as-const-counter',
+      class extends Counter {
+        static observedAttributes = ['label', 'count'] as const
+      },
+    )
+    class _Fielded extends Counter {
+      // @ts-expect-error A field would hide the accessor of props
+      props: { step: number } | undefined = undefined
+    }
     const counter = new Counter()
     expectTypeOf(counter).toMatchTypeOf<HTMLElement>()
     counter.ports?.countChanged.subscribe((count: number) => expectTypeOf(count).toBeNumber())

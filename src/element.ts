@@ -42,18 +42,18 @@ const Base: typeof HTMLElement = typeof HTMLElement === 'undefined' ? (class {} 
 export const toCustomElement = (program: ElmProgram): new () => ElmElement =>
   class extends Base implements ElmElement {
     #app: ElmApp | undefined
+    // Kept for connecting again after init fails, as a shadow root can be attached only once
+    #root: HTMLElement | ShadowRoot | undefined
     #props: Record<string, unknown> | undefined
     // What the program has been told, which a move in the page doesn't change
     #connected = false
+    // Changes while the program is told it's out of the page, which it may not listen to until it comes back
+    #heldAttributes = new Set<string>()
+    #heldProps = false
 
     constructor() {
       super()
-      // A framework may set props before the element is upgraded, which leaves an own property hiding the accessor
-      if (Object.hasOwn(this, 'props')) {
-        const props = this.props
-        delete (this as { props?: unknown }).props
-        this.props = props
-      }
+      this.#takeOwnProps()
     }
 
     /** Ports of the running program, once the element has connected */
@@ -68,7 +68,13 @@ export const toCustomElement = (program: ElmProgram): new () => ElmElement =>
 
     set props(props) {
       this.#props = props
-      this.#app?.ports?.propsChanged?.send?.(props)
+      // Before connecting, they are in the flags
+      if (!this.#app) return
+      if (this.#connected) {
+        this.#app.ports?.propsChanged?.send?.(props)
+      } else {
+        this.#heldProps = true
+      }
     }
 
     /** Where the program renders: the element itself, unless a subclass returns e.g. a shadow root */
@@ -91,17 +97,25 @@ export const toCustomElement = (program: ElmProgram): new () => ElmElement =>
     }
 
     connectedCallback() {
+      // A field of props in a subclass, defined after the constructor above, hides the accessor as well
+      this.#takeOwnProps()
       // Moving the element connects it again, while Elm keeps rendering in it
       if (this.#app) {
-        this.#sendConnected(true)
+        this.#comeBack()
         return
       }
-      this.#connected = true
 
+      this.#root ??= this.createRenderRoot()
       // Elm replaces the node it is given
       const node = document.createElement('div')
-      this.createRenderRoot().appendChild(node)
-      this.#app = program.init({ node, flags: this.flags() })
+      this.#root.appendChild(node)
+      try {
+        this.#app = program.init({ node, flags: this.flags() })
+      } catch (e) {
+        node.remove()
+        throw e
+      }
+      this.#connected = true
 
       for (const [portName, port] of Object.entries(this.#app.ports ?? {})) {
         port.subscribe?.((detail) => {
@@ -111,7 +125,10 @@ export const toCustomElement = (program: ElmProgram): new () => ElmElement =>
       // Without observedAttributes, the browser doesn't call attributeChangedCallback
       if (!this.#observedAttributes()) {
         new MutationObserver((records) => {
-          for (const { attributeName } of records) if (attributeName) this.#sendAttribute(attributeName)
+          // Each changed attribute once, as of now
+          for (const attributeName of new Set(records.map((record) => record.attributeName))) {
+            if (attributeName) this.#sendAttribute(attributeName)
+          }
         }).observe(this, { attributes: true })
       }
     }
@@ -119,7 +136,9 @@ export const toCustomElement = (program: ElmProgram): new () => ElmElement =>
     disconnectedCallback() {
       // Moving the element disconnects it and connects it again at once, so tell only if it stays out
       queueMicrotask(() => {
-        if (!this.isConnected) this.#sendConnected(false)
+        if (this.isConnected || !this.#app || !this.#connected) return
+        this.#connected = false
+        this.#app.ports?.connectedChanged?.send?.(false)
       })
     }
 
@@ -127,20 +146,39 @@ export const toCustomElement = (program: ElmProgram): new () => ElmElement =>
       this.#sendAttribute(attributeName)
     }
 
+    #takeOwnProps() {
+      // A framework may set props before the element is upgraded, which leaves an own property hiding the accessor
+      if (Object.hasOwn(this, 'props')) {
+        const props = this.props
+        delete (this as { props?: unknown }).props
+        this.props = props
+      }
+    }
+
     #observedAttributes() {
-      return (this.constructor as { observedAttributes?: string[] }).observedAttributes
+      return (this.constructor as { observedAttributes?: readonly string[] }).observedAttributes
     }
 
     // Elm can't stop a program, but one told it's out of the page can turn its subscriptions off
-    #sendConnected(connected: boolean) {
-      if (this.#connected === connected) return
-      this.#connected = connected
-      this.#app?.ports?.connectedChanged?.send?.(connected)
+    #comeBack() {
+      if (!this.#app || this.#connected) return
+      this.#connected = true
+      const ports = this.#app.ports
+      ports?.connectedChanged?.send?.(true)
+      for (const attributeName of this.#heldAttributes) this.#sendAttribute(attributeName)
+      if (this.#heldProps) ports?.propsChanged?.send?.(this.#props)
+      this.#heldAttributes.clear()
+      this.#heldProps = false
     }
 
     #sendAttribute(attributeName: string) {
-      // Changes before connecting are in the flags
-      this.#app?.ports?.attributeChanged?.send?.({
+      // Before connecting, they are in the flags
+      if (!this.#app) return
+      if (!this.#connected) {
+        this.#heldAttributes.add(attributeName)
+        return
+      }
+      this.#app.ports?.attributeChanged?.send?.({
         name: camelize(attributeName),
         value: this.getAttribute(attributeName),
       })

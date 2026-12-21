@@ -46,20 +46,26 @@ declare module '*.elm?element' {
    */
   export default class ElmElement extends HTMLElement {
     /** Attributes to watch and pass as flags, which a subclass may declare. By default, all attributes */
-    static observedAttributes?: string[]
+    static observedAttributes?: readonly string[]
     /** Ports of the running program, once the element has connected */
     readonly ports: Record<string, ElmPort> | undefined
     /**
      * Values other than strings for the program. Its fields join the flags until the element connects, and then the
      * port `propsChanged` gets what is set
      */
-    props: Record<string, unknown> | undefined
+    get props(): Record<string, unknown> | undefined
+    set props(props: Record<string, unknown> | undefined)
     /** Where the program renders, the element itself by default. Return e.g. `this.attachShadow({ mode: 'open' })` */
     createRenderRoot(): HTMLElement | ShadowRoot
-    /** What init gets, the attributes by default */
+    /** What init gets, the attributes and the fields of props by default */
     flags(): unknown
     connectedCallback(): void
     disconnectedCallback(): void
     attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void
   }
+}
+
+// The same with ?with= before, e.g. `./App.elm?with=./Another.elm&element`
+declare module '*&element' {
+  export { default } from 'vite-plugin-elm.elm?element'
 }
