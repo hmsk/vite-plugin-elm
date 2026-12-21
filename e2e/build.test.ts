@@ -37,6 +37,15 @@ describe.each<{ name: string; env: Record<string, string> }>([
       await page.locator('elm-counter').getByRole('button').click()
       await page.getByText('elm-counter counted 4').waitFor()
     })
+
+    test.each(['Vue', 'React'])('works in %s', async (framework) => {
+      const { page } = example
+      await example.goto(`/custom-elements-${framework.toLowerCase()}.html`)
+      await page.getByRole('button', { name: '+5' }).click()
+      await page.getByText(`${framework} got 5`).waitFor()
+      await page.getByRole('button', { name: 'Step up' }).click()
+      await page.getByRole('button', { name: '+6' }).waitFor()
+    })
   })
 
   describe('Browser.application', () => {

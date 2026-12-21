@@ -398,6 +398,27 @@ document.querySelector('elm-counter')?.addEventListener('countChanged', (event) 
 
 To send to other ports, use `ports` of the element once it has connected: `element.ports?.somePort?.send(value)`.
 
+### In Vue and React
+
+Define the element before the framework renders it, so the framework sees `props` on the element and sets it as a property. In Vue, tell the compiler the element isn't a Vue component:
+
+```ts
+// vite.config.ts
+vue({ template: { compilerOptions: { isCustomElement: (tag) => tag.startsWith('elm-') } } })
+```
+
+```vue
+<elm-counter label="Vue" :props="{ step }" @countChanged="(event) => (counted = event.detail)"></elm-counter>
+```
+
+React 19 listens to the event named as what follows `on`, so write `oncountChanged` for `countChanged`:
+
+```jsx
+<elm-counter label="React" props={{ step }} oncountChanged={(event) => setCounted(event.detail)} />
+```
+
+Written inline as above, `props` is a new object on every render, which the element sends to `propsChanged` each time. Keep the object in state or memoize it if that matters. [`/example`](/example) has both, in `custom-elements-vue.html` and `custom-elements-react.html`.
+
 ### Subclasses
 
 A subclass changes what the element passes and where the program renders:
