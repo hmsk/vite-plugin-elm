@@ -1,6 +1,11 @@
 import { installDevtools, toReadable, type DevtoolsOptions } from './devtools.js'
 
-const injectElmHot = (compiledESM: string, dependencies: string[], devtools: DevtoolsOptions | false): string => `
+const injectElmHot = (
+  compiledESM: string,
+  dependencies: string[],
+  devtools: DevtoolsOptions | false,
+  modified: number | undefined,
+): string => `
 ${compiledESM}
 
 /* This HMR code is heavily basing on elm-hot by Keith Lazuka which is published under the MIT License
@@ -45,6 +50,8 @@ if (import.meta.hot) {
       : 'null'
   }
   const moduleFile = decodeURIComponent(new URL(import.meta.url).pathname)
+  // When the newest of the files this was compiled with was modified
+  const modified = ${modified === undefined ? 'undefined' : JSON.stringify(modified)}
 
   const instances = import.meta.hot.data ? import.meta.hot.data.instances || {} : {}
   let uid = import.meta.hot.data ? import.meta.hot.data.uid || 0 : 0
@@ -90,11 +97,10 @@ if (import.meta.hot) {
     if (reloadReason !== null && typeof sessionStorage !== 'undefined') sessionStorage.setItem(reloadReasonKey, reloadReason)
   })
 
-  // Vite names the plugin of an error of transforming, and none for one of loading a module, which compiling Elm is.
+  // The plugin tells when compiling fails, as Vite's own event of an error doesn't tell whose it is.
   // Every Elm module on the page gets the event, which the devtools note once
-  import.meta.hot.on('vite:error', (payload) => {
-    const { plugin, message } = payload.err
-    if (devtools && (!plugin || plugin === 'vite-plugin-elm')) devtools.note({ kind: 'error', reason: message }, payload)
+  import.meta.hot.on('vite-plugin-elm:error', (error) => {
+    if (devtools) devtools.note({ kind: 'error', file: error.file, reason: error.message, modified: error.modified }, error)
   })
 
   import.meta.hot.on('hot-update-dependents', (data) => {
@@ -153,7 +159,7 @@ if (import.meta.hot) {
       initialHref: typeof location !== 'undefined' ? location.href : null,
       isWorker: false
     }
-    if (devtools) devtools.add(instance, { module: path, file: moduleFile, model: () => latestAppModel(instance.lastState) })
+    if (devtools) devtools.add(instance, { module: path, file: moduleFile, model: () => latestAppModel(instance.lastState), node: () => instance.domNode })
     return instances[id] = instance
   }
 
@@ -562,10 +568,10 @@ if (import.meta.hot) {
   if (devtools) {
     // A version that ran on the page before has left its instances on disposing, even with none running
     if (!(import.meta.hot.data && import.meta.hot.data.instances)) {
-      devtools.note({ kind: 'load', file: moduleFile })
+      devtools.note({ kind: 'load', file: moduleFile, modified })
     } else if (reloadReason === null) {
       // A swap that asks for a reload is told as the reload, by the page that follows
-      devtools.note({ kind: 'swap', file: moduleFile })
+      devtools.note({ kind: 'swap', file: moduleFile, modified })
     }
   }
 }
@@ -590,5 +596,5 @@ const hotFixForOrderOfOldCode = (esm: string): string =>
 export const injectHMR = (
   compiledESM: string,
   dependencies: string[],
-  { devtools = false }: { devtools?: DevtoolsOptions | false } = {},
-): string => injectElmHot(hotFixForOrderOfOldCode(hotFixForElmHotNavKey(compiledESM)), dependencies, devtools)
+  { devtools = false, modified }: { devtools?: DevtoolsOptions | false; modified?: number } = {},
+): string => injectElmHot(hotFixForOrderOfOldCode(hotFixForElmHotNavKey(compiledESM)), dependencies, devtools, modified)

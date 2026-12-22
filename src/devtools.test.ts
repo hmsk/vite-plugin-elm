@@ -98,11 +98,18 @@ describe('installDevtools', () => {
     const hooks = installDevtools(scope, toReadable, options)
     return { devtools: (scope as { __VITE_PLUGIN_ELM__: Devtools }).__VITE_PLUGIN_ELM__, hooks }
   }
-  const addApp = (hooks: DevtoolsHooks, module: string, model: () => unknown = () => ({})) => {
+  const addApp = (
+    hooks: DevtoolsHooks,
+    module: string,
+    model: () => unknown = () => ({}),
+    node: () => Node | null = () => null,
+  ) => {
     const instance = {}
-    hooks.add(instance, { module, file: `/src/${module}.elm`, model })
+    hooks.add(instance, { module, file: `/src/${module}.elm`, model, node })
     return instance
   }
+  // Just what the devtools follow of the DOM: the parent, and the host of a shadow root
+  const nodeIn = (parentNode: object | null, host?: object) => ({ parentNode, host }) as unknown as Node
 
   it('is shared by every module on the page', () => {
     const scope = {}
@@ -126,6 +133,57 @@ describe('installDevtools', () => {
     expect(devtools.model()).toEqual({ clicks: 0 })
     model = { clicks: 1 }
     expect(devtools.model()).toEqual({ clicks: 1 })
+  })
+
+  it('picks an app by an element that it runs in, through shadow roots', () => {
+    const { devtools, hooks } = setup()
+    const page = nodeIn(null)
+    const first = nodeIn(page)
+    const second = nodeIn(page)
+    const shadowRoot = nodeIn(null, second)
+    addApp(
+      hooks,
+      'Counter',
+      () => 'first',
+      () => nodeIn(nodeIn(first)),
+    )
+    addApp(
+      hooks,
+      'Counter',
+      () => 'second',
+      () => nodeIn(shadowRoot),
+    )
+    addApp(hooks, 'Worker', () => 'worker')
+
+    expect(devtools.model(first)).toBe('first')
+    expect(devtools.model(second)).toBe('second')
+    expect(devtools.msgs(second)).toEqual([])
+    expect(devtools.apps(first)).toEqual([{ id: 1, module: 'Counter', file: '/src/Counter.elm' }])
+    expect(devtools.apps(page).map(({ id }) => id)).toEqual([1, 2])
+    expect(devtools.apps(nodeIn(page))).toEqual([])
+    expect(() => devtools.model(nodeIn(page))).toThrow(
+      'No Elm app runs in the element. Running: 1 (Counter), 2 (Counter), 3 (Worker)',
+    )
+    expect(() => devtools.model(page)).toThrow(
+      'Give the id of an app, or an element that one app runs in. Running in the element: 1 (Counter), 2 (Counter)',
+    )
+  })
+
+  it('follows where an app renders now', () => {
+    const { devtools, hooks } = setup()
+    const before = nodeIn(null)
+    const after = nodeIn(null)
+    let node = nodeIn(before)
+    addApp(
+      hooks,
+      'Main',
+      () => 'main',
+      () => node,
+    )
+    node = nodeIn(after)
+
+    expect(devtools.apps(before)).toEqual([])
+    expect(devtools.model(after)).toBe('main')
   })
 
   it('picks an app by its id or module name', () => {

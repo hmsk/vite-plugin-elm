@@ -143,6 +143,7 @@ elm.msgs()
 ```
 
 - `model(app?)` gives the current model. `app` is an `id` or a `module` from `apps()`, and can be left out while one app runs.
+- `app` can also be an element that the app runs in, to pick one among those of a module, like one of several [custom elements](#custom-elements): `elm.model(document.querySelector('#second'))`. `apps(element)` lists the apps running in it.
 - `msgs(app?, { after? })` gives the latest 1000 Msgs of the app, oldest first. Pass the `seq` of one you have seen as `after` to get those that came later.
 - `name` is the outermost variant of a Msg, and `path` goes on through the Msgs it wraps: `ClapMsg (GotMe (Err Unreachable))` has `ClapMsg` as `name` and `['ClapMsg', 'GotMe']` as `path`.
 - Msgs that come all the time, like those of `Time.every` or `Browser.Events.onAnimationFrame`, push the others out of the 1000. Name them in [`devtools.ignoreMsgs`](#devtools-default-true) to leave them out of the record.
@@ -190,17 +191,17 @@ After a file is written, it takes a while until the page runs the new code, and 
 ```js
 elm.updates()
 // [
-//   { seq: 1, time: 1797190685517, kind: 'load', file: '/src/Main.elm' },
-//   { seq: 2, time: 1797190701204, kind: 'swap', file: '/src/Main.elm' },
+//   { seq: 1, time: 1797190685517, kind: 'load', file: '/src/Main.elm', modified: 1797190650122.4 },
+//   { seq: 2, time: 1797190701204, kind: 'swap', file: '/src/Main.elm', modified: 1797190700981.7 },
 // ]
 ```
 
-| `kind`   | What happened                                                 | Comes with                         |
-| -------- | ------------------------------------------------------------- | ---------------------------------- |
-| `load`   | An Elm module ran for the first time on the page              | `file`                             |
-| `swap`   | A new version of the module took over, and the state was kept | `file`                             |
-| `reload` | [HMR](#hot-module-replacement) reloaded the page              | `reason`, why it did               |
-| `error`  | Compiling failed                                              | `reason`, the message of the error |
+| `kind`   | What happened                                                 | Comes with                                             |
+| -------- | ------------------------------------------------------------- | ------------------------------------------------------ |
+| `load`   | An Elm module ran for the first time on the page              | `file`, `modified`                                     |
+| `swap`   | A new version of the module took over, and the state was kept | `file`, `modified`                                     |
+| `reload` | [HMR](#hot-module-replacement) reloaded the page              | `reason`, why it did                                   |
+| `error`  | Compiling the module failed                                   | `file`, `modified`, `reason`, the message of the error |
 
 - `updates({ after? })` gives the latest 100 since the page loaded, oldest first. Pass a `seq` as `after` to get those that came later.
 - `seq` goes on through reloads of the tab. So take it before an edit, and wait for an update after it, whichever kind the edit brings:
@@ -212,11 +213,24 @@ await page.waitForFunction((seq) => (window.__VITE_PLUGIN_ELM__?.updates({ after
 const updates = await page.evaluate((seq) => window.__VITE_PLUGIN_ELM__.updates({ after: seq }), seq)
 ```
 
+`modified` tells which edit an update has. It's when the newest of the Elm files that the module compiles with, or of their `elm.json`, was modified, as `mtimeMs` of `fs.stat` gives it. So to wait for an edit of yours, in a module that another one imports as well, wait for an update that isn't older than the file you wrote:
+
+```ts
+await writeFile('src/Clap.elm', source)
+const { mtimeMs } = await stat('src/Clap.elm')
+await page.waitForFunction(
+  (mtimeMs) => window.__VITE_PLUGIN_ELM__?.updates().some(({ modified }) => (modified ?? 0) >= mtimeMs),
+  mtimeMs,
+)
+```
+
+- This holds when edits follow each other, where waiting with `seq` may end with the update of an earlier edit, a later one yet to reach the page.
+- `modified` is read before compiling. A file edited while it compiles is compiled again, and the update of that has the edit.
+- An update of another module on the page that was edited later ends this wait as well. Look at `file` where that can be.
 - `?.` is there as `window.__VITE_PLUGIN_ELM__` is gone while the page reloads.
 - A `reload` is told by the page after the reload, before its `load`s, so that waiting doesn't end right before the page goes away. A reload by Vite itself, e.g. for a JavaScript file that no module accepts, has no `reload`, and its `load`s follow the `seq` all the same.
 - A `swap` is told for every new version of a module, also while none of its apps run. A file that several modules on the page compile with brings one for each.
-- An `error` is a failure of loading a module, as compiling Elm is. Errors that Vite names another plugin for, e.g. of a broken JavaScript or CSS file, are left out. The whole of a compile error is in [the report](#report-of-compile-errors).
-- When edits follow each other, the update that ends the wait may be of an earlier one, with a later edit yet to reach the page. Wait after each edit before the next, or look for what the last edit changes, in the model or on the page.
+- An `error` is a failure of compiling Elm, which the plugin tells with the `file` of the module. Other errors of the dev server, e.g. of a broken JavaScript or CSS file, aren't noted. The whole of a compile error is in [the report](#report-of-compile-errors).
 - When compiling fails as a page first loads, no Elm module runs, so `window.__VITE_PLUGIN_ELM__` isn't there, nothing is noted, and waiting times out. [The report](#report-of-compile-errors) has the error. Once it compiles, the page reloads and starts over with its `load`s.
 
 ### Report of compile errors

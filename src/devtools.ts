@@ -28,22 +28,27 @@ export interface Update {
   // Date.now()
   time: number
   kind: 'load' | 'swap' | 'reload' | 'error'
-  // The .elm file as served, e.g. `/src/Main.elm` (load and swap)
+  // The .elm file as served, e.g. `/src/Main.elm` (load, swap and error)
   file?: string
   // Why the page reloaded (reload), or the message of the compile error (error)
   reason?: string
+  // When the newest of the Elm files and elm.json that the module compiles with was modified, as `mtimeMs` of
+  // `fs.stat` gives it, to tell which edit the update has (load, swap and error)
+  modified?: number
 }
 
 /**
  * `window.__VITE_PLUGIN_ELM__` on the dev server, for people and AI agents to look into running Elm apps.
- * `app` is an id or a module name from `apps()`, and can be left out while one app runs.
+ * `app` is an id or a module name from `apps()`, or an element that the app runs in, e.g. a custom element, and can be
+ * left out while one app runs.
  */
 export interface Devtools {
-  apps: () => App[]
+  // Those running in the element, with one given
+  apps: (within?: Node) => App[]
   // The current model, converted to plain values that JSON can hold. Give its type to read it in TypeScript
-  model: <Model = unknown>(app?: number | string) => Model
+  model: <Model = unknown>(app?: number | string | Node) => Model
   // The latest Msgs, oldest first, converted like the model
-  msgs: (app?: number | string, options?: { after?: number }) => RecordedMsg[]
+  msgs: (app?: number | string | Node, options?: { after?: number }) => RecordedMsg[]
   // What the dev server has brought to the page, oldest first: the modules loaded, the swaps and the reload of HMR,
   // and compile errors. The latest 100 since the page loaded
   updates: (options?: { after?: number }) => Update[]
@@ -58,7 +63,8 @@ export interface DevtoolsOptions {
 
 // What the HMR code of each module tells the devtools
 export interface DevtoolsHooks {
-  add: (instance: object, app: { module: string; file: string; model: () => unknown }) => void
+  // `node` is where the app renders now, or null for one without a view
+  add: (instance: object, app: { module: string; file: string; model: () => unknown; node: () => Node | null }) => void
   remove: (instance: object) => void
   record: (instance: object, msg: unknown) => void
   // `event` is what Vite gives to every module on the page, to note what it tells once
@@ -195,7 +201,11 @@ export const installDevtools = (
   const notedEvents = new WeakSet<object>()
   const apps = new Map<
     object,
-    App & { model: () => unknown; msgs: { seq: number; time: number; path: string[]; msg: unknown }[] }
+    App & {
+      model: () => unknown
+      node: () => Node | null
+      msgs: { seq: number; time: number; path: string[]; msg: unknown }[]
+    }
   >()
 
   const tagOf = (value: unknown) => {
@@ -221,19 +231,37 @@ export const installDevtools = (
     return path
   }
 
-  const pick = (app?: number | string) => {
+  // Out of a shadow root to its host as well, which `contains` of the element doesn't follow
+  const isWithin = (node: Node | null, element: Node) => {
+    for (let at = node; at; at = at.parentNode ?? (at as Partial<ShadowRoot>).host ?? null) {
+      if (at === element) return true
+    }
+    return false
+  }
+  const runningIn = (element: Node) => [...apps.values()].filter(({ node }) => isWithin(node(), element))
+
+  const pick = (app?: number | string | Node) => {
     const running = [...apps.values()]
-    const listed = running.map(({ id, module }) => `${id} (${module})`).join(', ')
+    const list = (some: typeof running) => some.map(({ id, module }) => `${id} (${module})`).join(', ')
+    if (running.length === 0) throw new Error('No Elm app is running')
+    if (typeof app === 'object') {
+      const found = runningIn(app)
+      if (found.length === 1) return found[0]
+      if (found.length === 0) throw new Error(`No Elm app runs in the element. Running: ${list(running)}`)
+      throw new Error(
+        `Give the id of an app, or an element that one app runs in. Running in the element: ${list(found)}`,
+      )
+    }
     const found = app === undefined ? running : running.filter(({ id, module }) => id === app || module === app)
     if (found.length === 1) return found[0]
-    if (running.length === 0) throw new Error('No Elm app is running')
-    if (found.length === 0) throw new Error(`No Elm app matches ${JSON.stringify(app)}. Running: ${listed}`)
-    throw new Error(`Give the id or the module name of an app. Running: ${listed}`)
+    if (found.length === 0) throw new Error(`No Elm app matches ${JSON.stringify(app)}. Running: ${list(running)}`)
+    throw new Error(`Give the id or the module name of an app. Running: ${list(running)}`)
   }
 
   const devtools: Devtools = {
-    apps: () => [...apps.values()].map(({ id, module, file }) => ({ id, module, file })),
-    model: <Model>(app?: number | string) => convert(pick(app).model()) as Model,
+    apps: (within) =>
+      (within ? runningIn(within) : [...apps.values()]).map(({ id, module, file }) => ({ id, module, file })),
+    model: <Model>(app?: number | string | Node) => convert(pick(app).model()) as Model,
     msgs: (app, { after = 0 } = {}) =>
       pick(app)
         .msgs.filter(({ seq }) => seq > after)

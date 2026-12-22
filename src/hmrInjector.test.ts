@@ -29,6 +29,14 @@ describe('injectHMR', () => {
     expect(injected).toContain('const devtools = null')
   })
 
+  it('tells the devtools when the files of the module were modified', () => {
+    const injected = injectHMR(compiled, [], { devtools: { ignoreMsgs: [] }, modified: 1797190685517.123 })
+
+    expect(injected).toContain('const modified = 1797190685517.123')
+    expect(injectHMR(compiled, [], { devtools: { ignoreMsgs: [] } })).toContain('const modified = undefined')
+    expect(() => parseModule(injected)).not.toThrow()
+  })
+
   it('includes the devtools', () => {
     const injected = injectHMR(compiled, ['/src/Message.elm'], { devtools: { ignoreMsgs: ['Tick', "It's"] } })
 
