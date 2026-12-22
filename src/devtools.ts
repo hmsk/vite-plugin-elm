@@ -28,10 +28,13 @@ export interface Update {
   // Date.now()
   time: number
   kind: 'load' | 'swap' | 'reload' | 'error'
-  // The .elm file as served, e.g. `/src/Main.elm` (load and swap)
+  // The .elm file as served, e.g. `/src/Main.elm` (load, swap and error)
   file?: string
   // Why the page reloaded (reload), or the message of the compile error (error)
   reason?: string
+  // When the newest of the Elm files and elm.json that the module compiles with was modified, as `mtimeMs` of
+  // `fs.stat` gives it, to tell which edit the update has (load, swap and error)
+  modified?: number
 }
 
 /**

@@ -1,16 +1,20 @@
 import { readFileSync } from 'fs'
 import { basename, join, normalize, relative, resolve } from 'path'
 import { fileURLToPath } from 'url'
+import { stripVTControlCharacters } from 'util'
 import { isFileLoadingAllowed, normalizePath, type EnvironmentModuleNode, type Plugin } from 'vite'
 import { compile, findClosestElmJson } from './compiler.js'
 import { findLocalDependencies, parseModuleName } from './dependencies.js'
 import { ElmCompileError } from './elmMake.js'
+import { latestModification } from './files.js'
 import { injectHMR } from './hmrInjector.js'
 import { acquireLock } from './mutex.js'
 import { parseOptions, type InputOptions, type ParsedOptions } from './pluginOptions.js'
 import { updateReport } from './report.js'
 
 const trimDebugMessage = (code: string): string => code.replace(/(console\.warn\('Compiled in DEBUG mode)/, '// $1')
+// The path of a module as the page has it, like `import.meta.url` there, without the query
+const servedFile = (url: string | undefined) => (url ? decodeURIComponent(new URL(url, 'file://').pathname) : undefined)
 const viteProjectPath = (dependency: string) => `/${relative(process.cwd(), dependency)}`
 // An id Vite can resolve regardless of `root`/cwd: the absolute file path with forward slashes
 const hmrDependencyId = (dependency: string) => dependency.replace(/\\/g, '/')
@@ -151,11 +155,27 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
 
       const releaseLock = await acquireLock()
       try {
+        // For the devtools to tell which edit the page has. Read before compiling, so a file edited meanwhile, which
+        // compiles again, never counts as compiled here
+        const devtoolsOnPage = options.devtools && this.environment.mode === 'dev' ? this.environment : undefined
+        const modified = devtoolsOnPage
+          ? await latestModification([...targets, ...dependencies, ...elmJsons])
+          : undefined
         let compiled: string
         try {
           compiled = await compile(targets, options.compilerOptions, options.postprocess)
         } catch (e) {
           await report(e)
+          // The module doesn't reach the page to tell, so its other Elm modules do
+          devtoolsOnPage?.hot.send({
+            type: 'custom',
+            event: 'vite-plugin-elm:error',
+            data: {
+              file: servedFile(devtoolsOnPage.moduleGraph.getModuleById(id)?.url),
+              message: stripVTControlCharacters(e instanceof Error ? e.message : String(e)),
+              modified,
+            },
+          })
           throw e
         }
         await report()
@@ -169,7 +189,9 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
 
         const code = options.isBuild
           ? compiled
-          : trimDebugMessage(injectHMR(compiled, dependencies.map(hmrDependencyId), { devtools: options.devtools }))
+          : trimDebugMessage(
+              injectHMR(compiled, dependencies.map(hmrDependencyId), { devtools: options.devtools, modified }),
+            )
         return {
           code: code + customElement,
           map: null,

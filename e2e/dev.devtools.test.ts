@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import type { Page } from 'playwright'
 import { describe, expect, test } from 'vitest'
 import type { Devtools } from '../src/devtools.js'
@@ -145,12 +145,31 @@ describe('window.__VITE_PLUGIN_ELM__.updates', () => {
     example.page.waitForFunction((seq) => (window.__VITE_PLUGIN_ELM__?.updates({ after: seq }).length ?? 0) > 0, seq)
   const updatesAfter = (seq: number) =>
     example.page.evaluate((after) => window.__VITE_PLUGIN_ELM__.updates({ after }), seq)
+  const modifiedOf = async (path: string) => (await stat(example.path(path))).mtimeMs
+  // Until the page has an update of the file as it is now, or of one edited later
+  const updatedWith = async (path: string) => {
+    const modified = await modifiedOf(path)
+    await example.page.waitForFunction(
+      (modified) => window.__VITE_PLUGIN_ELM__?.updates().some((update) => (update.modified ?? 0) >= modified),
+      modified,
+    )
+    return modified
+  }
 
   test('tells that a module has loaded', async () => {
     const before = Date.now()
     await open()
     const updates = await example.page.evaluate(() => window.__VITE_PLUGIN_ELM__.updates())
-    expect(updates).toEqual([{ seq: 1, time: expect.any(Number), kind: 'load', file: '/src/Application.elm' }])
+    expect(updates).toEqual([
+      {
+        seq: 1,
+        time: expect.any(Number),
+        kind: 'load',
+        file: '/src/Application.elm',
+        // The newest of what it compiles with, here itself or elm.json
+        modified: Math.max(await modifiedOf('src/Application.elm'), await modifiedOf('elm.json')),
+      },
+    ])
     expect(updates[0].time).toBeGreaterThanOrEqual(before)
   })
 
@@ -164,9 +183,38 @@ describe('window.__VITE_PLUGIN_ELM__.updates', () => {
     expect(await page.getByText('Replaced Message').count()).toBe(1)
     expect(await page.getByText('Clicked 1 times').count()).toBe(1)
     expect(await updatesAfter(seq)).toEqual([
-      { seq: seq + 1, time: expect.any(Number), kind: 'swap', file: '/src/Application.elm' },
+      {
+        seq: seq + 1,
+        time: expect.any(Number),
+        kind: 'swap',
+        file: '/src/Application.elm',
+        modified: await modifiedOf('src/Application.elm'),
+      },
     ])
     expect(await navigationType(page)).toBe('navigate')
+  })
+
+  test('tells which edit an update has, through edits that follow each other', async () => {
+    await open()
+    const { page } = example
+    await example.amend('src/Application.elm', 'navigate within the app', 'First Edit')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    await example.amend('src/Application.elm', 'First Edit', 'Second Edit')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    await example.amend('src/Application.elm', 'Second Edit', 'Third Edit')
+    await updatedWith('src/Application.elm')
+    // Without waiting for it, while an update of an earlier edit may have come before
+    expect(await page.getByText('Third Edit').count()).toBe(1)
+  })
+
+  test('tells an edit of a module that another compiles with', async () => {
+    await example.goto('/')
+    await ready(example.page)
+    const { page } = example
+    await example.amend('src/Message.elm', 'This message is from a dependency!', 'Dependency is updated')
+    const modified = await updatedWith('src/Message.elm')
+    expect(await page.getByText('Dependency is updated').count()).toBe(1)
+    expect((await updatesAfter(0)).at(-1)).toMatchObject({ kind: 'swap', file: '/src/Hello.elm', modified })
   })
 
   test('tells a swap of a module that runs no app', async () => {
@@ -178,7 +226,13 @@ describe('window.__VITE_PLUGIN_ELM__.updates', () => {
     await example.amend('src/Hello.elm', 'See Browser.element sample', 'Replaced Message')
     await updated(seq)
     expect(await updatesAfter(seq)).toEqual([
-      { seq: seq + 1, time: expect.any(Number), kind: 'swap', file: '/src/Hello.elm' },
+      {
+        seq: seq + 1,
+        time: expect.any(Number),
+        kind: 'swap',
+        file: '/src/Hello.elm',
+        modified: await modifiedOf('src/Hello.elm'),
+      },
     ])
     expect(await page.evaluate(() => window.__VITE_PLUGIN_ELM__.apps().map(({ module }) => module))).toEqual([
       'Application',
@@ -203,7 +257,13 @@ describe('window.__VITE_PLUGIN_ELM__.updates', () => {
         kind: 'reload',
         reason: 'Initial state or command of Application seems to be updated',
       },
-      { seq: seq + 2, time: expect.any(Number), kind: 'load', file: '/src/Application.elm' },
+      {
+        seq: seq + 2,
+        time: expect.any(Number),
+        kind: 'load',
+        file: '/src/Application.elm',
+        modified: await modifiedOf('src/Application.elm'),
+      },
     ])
     expect(await page.evaluate(() => window.__VITE_PLUGIN_ELM__.model())).toMatchObject({ clicks: 5 })
   })
@@ -211,7 +271,7 @@ describe('window.__VITE_PLUGIN_ELM__.updates', () => {
   test('tells a compile error once, then the swap that fixes it', async () => {
     const { page } = example
     await open()
-    // Another Elm module on the page, which gets the error from Vite as well
+    // Another Elm module on the page, which gets the error from the plugin as well
     await page.evaluate("import('/src/Hello.elm').then(() => {})")
     const seq = await page.evaluate(() => window.__VITE_PLUGIN_ELM__.updates().at(-1)?.seq ?? 0)
     expect((await updatesAfter(0)).map(({ kind, file }) => [kind, file])).toEqual([
@@ -229,14 +289,22 @@ describe('window.__VITE_PLUGIN_ELM__.updates', () => {
         seq: seq + 1,
         time: expect.any(Number),
         kind: 'error',
+        file: '/src/Application.elm',
         reason: expect.stringMatching(/^-- TYPE MISMATCH -+ src\/Application\.elm\n/),
+        modified: await modifiedOf('src/Application.elm'),
       },
     ])
 
     await example.amend('src/Application.elm', broken, fine)
     await updated(seq + 1)
     expect(await updatesAfter(seq + 1)).toEqual([
-      { seq: seq + 2, time: expect.any(Number), kind: 'swap', file: '/src/Application.elm' },
+      {
+        seq: seq + 2,
+        time: expect.any(Number),
+        kind: 'swap',
+        file: '/src/Application.elm',
+        modified: await modifiedOf('src/Application.elm'),
+      },
     ])
   })
 
