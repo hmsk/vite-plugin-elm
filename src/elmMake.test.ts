@@ -180,15 +180,17 @@ extracted whatever information I could from the internal error:
 >   /project/elm-stuff/0.19.1/d.dat: openBinaryFile: resource busy (file is locked)
 `
 
-    it.each([locked, 'elm: thread blocked indefinitely in an MVar operation'])(
-      'runs it once more: %s',
-      async (crash) => {
-        writeFileSync(path.join(root, 'crash'), crash)
+    it.each([
+      locked,
+      // Elm 0.19.3
+      locked.replace('0.19.1', '0.19.3').replace('openBinaryFile', 'withBinaryFile'),
+      'elm: thread blocked indefinitely in an MVar operation',
+    ])('runs it once more: %s', async (crash) => {
+      writeFileSync(path.join(root, 'crash'), crash)
 
-        expect(JSON.parse(await elmMake([path.join(root, 'CrashingOnce.elm')], options()))).toMatchObject({ cwd: root })
-        expect(runs()).toBe(2)
-      },
-    )
+      expect(JSON.parse(await elmMake([path.join(root, 'CrashingOnce.elm')], options()))).toMatchObject({ cwd: root })
+      expect(runs()).toBe(2)
+    })
 
     it('throws the crash when it happens again', async () => {
       writeFileSync(path.join(root, 'crash'), locked)

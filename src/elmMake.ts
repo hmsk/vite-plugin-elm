@@ -173,9 +173,7 @@ export const elmMake = async (targets: string[], options: ElmMakeOptions): Promi
 const hasCrashedOnElmStuff = (error: unknown): boolean =>
   error instanceof Error &&
   !(error instanceof ElmCompileError) &&
-  /openBinaryFile: resource busy \(file is locked\)|thread blocked indefinitely in an MVar operation/.test(
-    error.message,
-  )
+  /resource busy \(file is locked\)|thread blocked indefinitely in an MVar operation/.test(error.message)
 
 const elmVersionOf = async (cwd: string): Promise<string | undefined> => {
   try {
