@@ -148,16 +148,32 @@ export const elmMake = async (targets: string[], options: ElmMakeOptions): Promi
     ...(options.optimize ? ['--optimize'] : []),
   ]
 
-  try {
+  const make = async () => {
     const result = await run(command, args, options.cwd)
     if (result.exitCode !== 0) {
       throw toCompileError(result.stderr || result.stdout, options.cwd, undefined, await elmVersionOf(options.cwd))
     }
     return await readFile(output, 'utf8')
+  }
+
+  try {
+    return await make().catch((error) => {
+      if (!hasCrashedOnElmStuff(error)) throw error
+      return make()
+    })
   } finally {
     await rm(outputDirectory, { recursive: true, force: true })
   }
 }
+
+// Elm can crash on a busy machine while it initializes elm-stuff, e.g. after elm.json changes:
+// https://github.com/elm/compiler/issues/2279
+// The next run rebuilds what the crash left broken in elm-stuff. A crash isn't in a report, unlike compile errors,
+// which may quote code having the same text
+const hasCrashedOnElmStuff = (error: unknown): boolean =>
+  error instanceof Error &&
+  !(error instanceof ElmCompileError) &&
+  /resource busy \(file is locked\)|thread blocked indefinitely in an MVar operation/.test(error.message)
 
 const elmVersionOf = async (cwd: string): Promise<string | undefined> => {
   try {

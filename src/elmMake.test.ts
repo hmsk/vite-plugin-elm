@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -105,8 +105,18 @@ describe('elmMake', () => {
     writeFileSync(
       fakeElm,
       `#!/usr/bin/env node
-import { writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+appendFileSync('runs', '.')
+const crash = args.some((arg) => arg.endsWith('Crashing.elm')) || (args.some((arg) => arg.endsWith('CrashingOnce.elm')) && readFileSync('runs', 'utf8') === '.')
+if (crash) {
+  process.stderr.write(readFileSync('crash', 'utf8'))
+  process.exit(1)
+}
+if (args.some((arg) => arg.endsWith('Quoting.elm'))) {
+  process.stderr.write(JSON.stringify({ type: 'error', path: null, title: 'NAMING ERROR', message: [readFileSync('crash', 'utf8')] }))
+  process.exit(1)
+}
 if (args.some((arg) => arg.endsWith('Mismatch.elm'))) {
   const region = { start: { line: 5, column: 19 }, end: { line: 5, column: 22 } }
   const problem = { title: 'TYPE MISMATCH', region, message: ['Mismatch.'] }
@@ -157,6 +167,46 @@ writeFileSync(output, JSON.stringify({ args: args.filter((arg) => arg !== '--out
     await expect(
       elmMake([path.join(root, 'Broken.elm')], { cwd: root, debug: false, optimize: false, pathToElm: fakeElm }),
     ).rejects.toMatchObject({ name: 'ElmCompileError', title: 'NO MAIN' })
+  })
+
+  describe('when elm crashes on elm-stuff', () => {
+    const options = () => ({ cwd: root, debug: false, optimize: false, pathToElm: fakeElm })
+    const runs = () => readFileSync(path.join(root, 'runs'), 'utf8').length
+    const locked = `-- ERROR -----------------------------------------------------------------------
+
+I ran into something that bypassed the normal error reporting process! I
+extracted whatever information I could from the internal error:
+
+>   /project/elm-stuff/0.19.1/d.dat: openBinaryFile: resource busy (file is locked)
+`
+
+    it.each([
+      locked,
+      // Elm 0.19.3
+      locked.replace('0.19.1', '0.19.3').replace('openBinaryFile', 'withBinaryFile'),
+      'elm: thread blocked indefinitely in an MVar operation',
+    ])('runs it once more: %s', async (crash) => {
+      writeFileSync(path.join(root, 'crash'), crash)
+
+      expect(JSON.parse(await elmMake([path.join(root, 'CrashingOnce.elm')], options()))).toMatchObject({ cwd: root })
+      expect(runs()).toBe(2)
+    })
+
+    it('throws the crash when it happens again', async () => {
+      writeFileSync(path.join(root, 'crash'), locked)
+
+      await expect(elmMake([path.join(root, 'Crashing.elm')], options())).rejects.toThrow('resource busy')
+      expect(runs()).toBe(2)
+    })
+
+    it('does not run it again for an error elm reports, even with the text of a crash', async () => {
+      writeFileSync(path.join(root, 'crash'), locked)
+
+      await expect(elmMake([path.join(root, 'Quoting.elm')], options())).rejects.toMatchObject({
+        title: 'NAMING ERROR',
+      })
+      expect(runs()).toBe(1)
+    })
   })
 
   it.each([
