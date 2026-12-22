@@ -22,6 +22,18 @@ export interface RecordedMsg {
   msg: unknown
 }
 
+export interface Update {
+  // Increases by one with each update and goes on across reloads of the tab, to pass as `after`
+  seq: number
+  // Date.now()
+  time: number
+  kind: 'load' | 'swap' | 'reload' | 'error'
+  // The .elm file as served, e.g. `/src/Main.elm` (load and swap)
+  file?: string
+  // Why the page reloaded (reload), or the message of the compile error (error)
+  reason?: string
+}
+
 /**
  * `window.__VITE_PLUGIN_ELM__` on the dev server, for people and AI agents to look into running Elm apps.
  * `app` is an id or a module name from `apps()`, and can be left out while one app runs.
@@ -32,6 +44,9 @@ export interface Devtools {
   model: <Model = unknown>(app?: number | string) => Model
   // The latest Msgs, oldest first, converted like the model
   msgs: (app?: number | string, options?: { after?: number }) => RecordedMsg[]
+  // What the dev server has brought to the page, oldest first: the modules loaded, the swaps and the reload of HMR,
+  // and compile errors. The latest 100 since the page loaded
+  updates: (options?: { after?: number }) => Update[]
 }
 
 // What the `devtools` option of the plugin gives to the page
@@ -46,6 +61,8 @@ export interface DevtoolsHooks {
   add: (instance: object, app: { module: string; file: string; model: () => unknown }) => void
   remove: (instance: object) => void
   record: (instance: object, msg: unknown) => void
+  // `event` is what Vite gives to every module on the page, to note what it tells once
+  note: (update: Omit<Update, 'seq' | 'time'>, event?: object) => void
 }
 
 type Tagged = { $: unknown } & Record<string, unknown>
@@ -160,8 +177,22 @@ export const installDevtools = (
   const msgLimit = 1000
   // Left out on recording, as reading without them would still find the limit spent on them
   const ignoredMsgs = new Set(options.ignoreMsgs)
+  const updateLimit = 100
+  // A reload starts the page over, so the seq of updates is kept for the tab, for waiting through a reload
+  const updateSeqKey = 'vite-plugin-elm:update-seq'
+  // There is none in a Web Worker, and a page that isn't allowed to keep data throws on reaching it
+  const storage = (() => {
+    try {
+      return (globals.sessionStorage as Storage | undefined) ?? null
+    } catch {
+      return null
+    }
+  })()
   let lastId = 0
   let lastSeq = 0
+  let lastUpdateSeq = Number(storage?.getItem(updateSeqKey)) || 0
+  const updates: Update[] = []
+  const notedEvents = new WeakSet<object>()
   const apps = new Map<
     object,
     App & { model: () => unknown; msgs: { seq: number; time: number; path: string[]; msg: unknown }[] }
@@ -207,6 +238,7 @@ export const installDevtools = (
       pick(app)
         .msgs.filter(({ seq }) => seq > after)
         .map(({ seq, time, path, msg }) => ({ seq, time, name: path[0] ?? null, path, msg: convert(msg) })),
+    updates: ({ after = 0 } = {}) => updates.filter(({ seq }) => seq > after).map((update) => ({ ...update })),
   }
 
   const hooks: DevtoolsHooks = {
@@ -223,6 +255,19 @@ export const installDevtools = (
       if (path.some((_, i) => ignoredMsgs.has(path.slice(0, i + 1).join('.')))) return
       app.msgs.push({ seq: ++lastSeq, time: Date.now(), path, msg })
       if (app.msgs.length > msgLimit) app.msgs.shift()
+    },
+    note: (update, event) => {
+      if (event) {
+        if (notedEvents.has(event)) return
+        notedEvents.add(event)
+      }
+      updates.push({ seq: ++lastUpdateSeq, time: Date.now(), ...update })
+      if (updates.length > updateLimit) updates.shift()
+      try {
+        storage?.setItem(updateSeqKey, String(lastUpdateSeq))
+      } catch {
+        // Full, which leaves the seq to start over after a reload
+      }
     },
   }
 

@@ -93,10 +93,10 @@ describe('toReadable', () => {
 })
 
 describe('installDevtools', () => {
-  const setup = (options?: DevtoolsOptions) => {
-    const scope: { __VITE_PLUGIN_ELM__?: Devtools } = {}
+  // `scope` stands for the page, e.g. with a sessionStorage that lasts through reloads
+  const setup = (options?: DevtoolsOptions, scope: object = {}) => {
     const hooks = installDevtools(scope, toReadable, options)
-    return { devtools: scope.__VITE_PLUGIN_ELM__!, hooks }
+    return { devtools: (scope as { __VITE_PLUGIN_ELM__: Devtools }).__VITE_PLUGIN_ELM__, hooks }
   }
   const addApp = (hooks: DevtoolsHooks, module: string, model: () => unknown = () => ({})) => {
     const instance = {}
@@ -252,5 +252,103 @@ describe('installDevtools', () => {
     const main = addApp(hooks, 'Main')
     hooks.remove(main)
     expect(devtools.apps()).toEqual([])
+  })
+
+  describe('updates', () => {
+    const fakeSessionStorage = () => {
+      const items = new Map<string, string>()
+      return {
+        getItem: (key: string) => items.get(key) ?? null,
+        setItem: (key: string, value: string) => void items.set(key, value),
+      }
+    }
+
+    it('notes updates in order, and gives those after a seq', () => {
+      const { devtools, hooks } = setup()
+      expect(devtools.updates()).toEqual([])
+      hooks.note({ kind: 'load', file: '/src/Main.elm' })
+      hooks.note({ kind: 'swap', file: '/src/Main.elm' })
+      hooks.note({ kind: 'error', reason: '-- TYPE MISMATCH' })
+
+      const updates = devtools.updates()
+      expect(updates).toEqual([
+        { seq: 1, time: expect.any(Number), kind: 'load', file: '/src/Main.elm' },
+        { seq: 2, time: expect.any(Number), kind: 'swap', file: '/src/Main.elm' },
+        { seq: 3, time: expect.any(Number), kind: 'error', reason: '-- TYPE MISMATCH' },
+      ])
+      expect(updates[1].time).toBeGreaterThanOrEqual(updates[0].time)
+      expect(devtools.updates({ after: 1 }).map(({ seq }) => seq)).toEqual([2, 3])
+      expect(devtools.updates({ after: 3 })).toEqual([])
+    })
+
+    it('keeps the latest 100 updates', () => {
+      const { devtools, hooks } = setup()
+      for (let i = 0; i < 105; i++) hooks.note({ kind: 'swap', file: '/src/Main.elm' })
+      const updates = devtools.updates()
+      expect(updates).toHaveLength(100)
+      expect(updates[0].seq).toBe(6)
+      expect(updates[99].seq).toBe(105)
+    })
+
+    it('notes once what every module on the page is told', () => {
+      const scope = {}
+      const main = installDevtools(scope, toReadable)
+      const side = installDevtools(scope, toReadable)
+      const { devtools } = setup(undefined, scope)
+      const event = { type: 'error', err: { message: '-- TYPE MISMATCH' } }
+      main.note({ kind: 'error', reason: event.err.message }, event)
+      side.note({ kind: 'error', reason: event.err.message }, event)
+      expect(devtools.updates().map(({ seq, kind }) => [seq, kind])).toEqual([[1, 'error']])
+
+      // The same error once more, as of compiling again
+      const next = structuredClone(event)
+      main.note({ kind: 'error', reason: next.err.message }, next)
+      side.note({ kind: 'error', reason: next.err.message }, next)
+      expect(devtools.updates().map(({ seq }) => seq)).toEqual([1, 2])
+    })
+
+    it('goes on with the seq after a reload, through sessionStorage', () => {
+      const sessionStorage = fakeSessionStorage()
+      const before = setup(undefined, { sessionStorage })
+      before.hooks.note({ kind: 'load', file: '/src/Main.elm' })
+      before.hooks.note({ kind: 'swap', file: '/src/Main.elm' })
+
+      const after = setup(undefined, { sessionStorage })
+      after.hooks.note({ kind: 'reload', reason: 'Ports are added to Main: toElm' })
+      after.hooks.note({ kind: 'load', file: '/src/Main.elm' })
+      expect(after.devtools.updates().map(({ seq, kind }) => [seq, kind])).toEqual([
+        [3, 'reload'],
+        [4, 'load'],
+      ])
+      expect(after.devtools.updates({ after: 2 })[0]).toMatchObject({ kind: 'reload', reason: expect.any(String) })
+    })
+
+    it.each<[string, object]>([
+      ['is not there, as in a Web Worker', {}],
+      [
+        'can not be reached',
+        Object.defineProperty({}, 'sessionStorage', {
+          get: () => {
+            throw new Error('The operation is insecure.')
+          },
+        }),
+      ],
+      [
+        'is full',
+        {
+          sessionStorage: {
+            getItem: () => null,
+            setItem: () => {
+              throw new Error('The quota has been exceeded.')
+            },
+          },
+        },
+      ],
+    ])('counts the seq in memory where sessionStorage %s', (_, scope) => {
+      const { devtools, hooks } = setup(undefined, scope)
+      hooks.note({ kind: 'load', file: '/src/Main.elm' })
+      hooks.note({ kind: 'swap', file: '/src/Main.elm' })
+      expect(devtools.updates().map(({ seq }) => seq)).toEqual([1, 2])
+    })
   })
 })
