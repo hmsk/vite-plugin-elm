@@ -216,6 +216,8 @@ const updates = await page.evaluate((seq) => window.__VITE_PLUGIN_ELM__.updates(
 - A `reload` is told by the page after the reload, before its `load`s, so that waiting doesn't end right before the page goes away. A reload by Vite itself, e.g. for a JavaScript file that no module accepts, has no `reload`, and its `load`s follow the `seq` all the same.
 - A `swap` is told for every new version of a module, also while none of its apps run. A file that several modules on the page compile with brings one for each.
 - An `error` is a failure of loading a module, as compiling Elm is. Errors that Vite names another plugin for, e.g. of a broken JavaScript or CSS file, are left out. The whole of a compile error is in [the report](#report-of-compile-errors).
+- When edits follow each other, the update that ends the wait may be of an earlier one, with a later edit yet to reach the page. Wait after each edit before the next, or look for what the last edit changes, in the model or on the page.
+- When compiling fails as a page first loads, no Elm module runs, so `window.__VITE_PLUGIN_ELM__` isn't there, nothing is noted, and waiting times out. [The report](#report-of-compile-errors) has the error. Once it compiles, the page reloads and starts over with its `load`s.
 
 ### Report of compile errors
 
