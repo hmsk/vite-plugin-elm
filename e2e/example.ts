@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -18,8 +18,14 @@ const copyExample = async () => {
   // as up to date, instead of initializing it in every copy at once, which can crash Elm on a busy machine:
   // https://github.com/elm/compiler/issues/2279
   await promisify(execFile)('cp', ['-Rp', ...entries.map((name) => join(exampleDir, name)), dir])
-  // The example's own dependencies: the Vite and Elm versions under test, and this plugin linked from the repository
-  await symlink(join(exampleDir, 'node_modules'), join(dir, 'node_modules'), 'junction')
+  // The example's own dependencies: the Vite and Elm versions under test, and this plugin linked from the repository.
+  // Linked one by one, so each copy has its own node_modules/.vite. A starting Vite removes the optimized dependencies
+  // of another root there, and then the server of another test file answers requests for them with 504
+  const modules = (await readdir(join(exampleDir, 'node_modules'))).filter((name) => !name.startsWith('.vite'))
+  await mkdir(join(dir, 'node_modules'))
+  await Promise.all(
+    modules.map((name) => symlink(join(exampleDir, 'node_modules', name), join(dir, 'node_modules', name), 'junction')),
+  )
   return dir
 }
 
