@@ -243,6 +243,8 @@ curl -s -o /dev/null -w '%{http_code}\n' 'http://localhost:5173/src/Main.elm?imp
 
 This takes its turn among the compilations of the dev server, while an `elm make` of your own can run into them on the same `elm-stuff`.
 
+The dev server knows of an edit once its file watcher tells of it, so a request right after writing a file can answer for the code from before. Give it a moment, and longer where the watcher polls.
+
 ## Options
 
 ### `debug` (Default: `true` on the dev server, `false` in `vite build`)
