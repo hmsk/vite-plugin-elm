@@ -109,6 +109,54 @@ describe('window.__VITE_PLUGIN_ELM__ on multiple Browser.element', () => {
   })
 })
 
+describe('window.__VITE_PLUGIN_ELM__ on custom elements', () => {
+  const countIn = (selector: string) =>
+    example.page.evaluate(
+      (selector) => window.__VITE_PLUGIN_ELM__.model<{ count: number }>(document.querySelector(selector)!).count,
+      selector,
+    )
+
+  test('picks the app of an element among those of one module, in a shadow root and through HMR', async () => {
+    const { page } = example
+    await example.goto('/custom-elements.html')
+    await page.locator('#add').click()
+    await page.waitForFunction(() => window.__VITE_PLUGIN_ELM__?.apps().length === 3)
+    expect(await page.evaluate(() => window.__VITE_PLUGIN_ELM__.apps().map(({ module }) => module))).toEqual([
+      'Counter',
+      'Counter',
+      'Counter',
+    ])
+
+    await page.locator('shadow-counter button').click()
+    await page.locator('elm-counter[label="Added"] button').click()
+    await page.locator('elm-counter[label="Added"] button').click()
+    expect(await countIn('elm-counter[label="Apples"]')).toBe(3)
+    expect(await countIn('shadow-counter')).toBe(1)
+    expect(await countIn('elm-counter[label="Added"]')).toBe(2)
+
+    const inShadow = await page.evaluate(() =>
+      window.__VITE_PLUGIN_ELM__.apps(document.querySelector('shadow-counter')!),
+    )
+    expect(inShadow).toEqual([{ id: expect.any(Number), module: 'Counter', file: '/src/Counter.elm' }])
+    expect(
+      await page.evaluate((id) => window.__VITE_PLUGIN_ELM__.msgs(id).map(({ name }) => name), inShadow[0].id),
+    ).toEqual(
+      await page.evaluate(() =>
+        window.__VITE_PLUGIN_ELM__.msgs(document.querySelector('shadow-counter')!).map(({ name }) => name),
+      ),
+    )
+    expect(
+      await page.evaluate(() => window.__VITE_PLUGIN_ELM__.apps(document.getElementById('counters')!).length),
+    ).toBe(3)
+    expect(await page.evaluate(() => window.__VITE_PLUGIN_ELM__.apps(document.getElementById('add')!))).toEqual([])
+
+    await example.amend('src/Counter.elm', 'model.label ++ ": "', 'model.label ++ " = "')
+    await page.getByText('Apples = 3').waitFor()
+    expect(await countIn('shadow-counter')).toBe(1)
+    expect(await countIn('elm-counter[label="Added"]')).toBe(2)
+  })
+})
+
 describe('window.__VITE_PLUGIN_ELM__ with devtools.ignoreMsgs', () => {
   const example = useExample({ command: 'dev', env: { IGNORE_MSGS: 'UrlRequested.Internal,UrlChanged' } })
 

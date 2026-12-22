@@ -159,7 +159,7 @@ if (import.meta.hot) {
       initialHref: typeof location !== 'undefined' ? location.href : null,
       isWorker: false
     }
-    if (devtools) devtools.add(instance, { module: path, file: moduleFile, model: () => latestAppModel(instance.lastState) })
+    if (devtools) devtools.add(instance, { module: path, file: moduleFile, model: () => latestAppModel(instance.lastState), node: () => instance.domNode })
     return instances[id] = instance
   }
 
