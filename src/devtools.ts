@@ -68,8 +68,9 @@ export interface DevtoolsHooks {
   add: (instance: object, app: { module: string; file: string; model: () => unknown; node: () => Node | null }) => void
   remove: (instance: object) => void
   record: (instance: object, msg: unknown) => void
-  // `event` is what Vite gives to every module on the page, to note what it tells once
-  note: (update: Omit<Update, 'seq' | 'time'>, event?: object) => void
+  // An error that repeats the last update isn't noted again: every Elm module on the page is told of it, and Vite may
+  // load a module twice for one request of the page, which fails twice for the same files
+  note: (update: Omit<Update, 'seq' | 'time'>) => void
 }
 
 type Tagged = { $: unknown } & Record<string, unknown>
@@ -199,7 +200,6 @@ export const installDevtools = (
   let lastSeq = 0
   let lastUpdateSeq = Number(storage?.getItem(updateSeqKey)) || 0
   const updates: Update[] = []
-  const notedEvents = new WeakSet<object>()
   const apps = new Map<
     object,
     App & {
@@ -275,7 +275,7 @@ export const installDevtools = (
     const found = app === undefined ? running : running.filter(({ id, module }) => id === app || module === app)
     if (found.length === 1) return found[0]
     if (found.length === 0) throw new Error(`No Elm app matches ${JSON.stringify(app)}. Running: ${list(running)}`)
-    throw new Error(`Give the id or the module name of an app. Running: ${list(running)}`)
+    throw new Error(`Give the id or the module name of an app, or an element of it. Running: ${list(running)}`)
   }
 
   const devtools: Devtools = {
@@ -308,10 +308,16 @@ export const installDevtools = (
       app.msgs.push({ seq: ++lastSeq, time: Date.now(), path, msg })
       if (app.msgs.length > msgLimit) app.msgs.shift()
     },
-    note: (update, event) => {
-      if (event) {
-        if (notedEvents.has(event)) return
-        notedEvents.add(event)
+    note: (update) => {
+      const last = updates.at(-1)
+      if (
+        update.kind === 'error' &&
+        last?.kind === 'error' &&
+        last.file === update.file &&
+        last.modified === update.modified &&
+        last.reason === update.reason
+      ) {
+        return
       }
       updates.push({ seq: ++lastUpdateSeq, time: Date.now(), ...update })
       if (updates.length > updateLimit) updates.shift()

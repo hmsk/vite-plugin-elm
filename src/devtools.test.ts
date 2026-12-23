@@ -232,7 +232,9 @@ describe('installDevtools', () => {
     addApp(hooks, 'Side', () => 'side')
     expect(devtools.model(1)).toBe('main')
     expect(devtools.model('Side')).toBe('side')
-    expect(() => devtools.model()).toThrow('Give the id or the module name of an app. Running: 1 (Main), 2 (Side)')
+    expect(() => devtools.model()).toThrow(
+      'Give the id or the module name of an app, or an element of it. Running: 1 (Main), 2 (Side)',
+    )
     expect(() => devtools.model('Other')).toThrow('No Elm app matches "Other". Running: 1 (Main), 2 (Side)')
   })
 
@@ -388,21 +390,33 @@ describe('installDevtools', () => {
       expect(updates[99].seq).toBe(105)
     })
 
-    it('notes once what every module on the page is told', () => {
+    it('notes an error once for the same files', () => {
       const scope = {}
       const main = installDevtools(scope, toReadable)
       const side = installDevtools(scope, toReadable)
       const { devtools } = setup(undefined, scope)
-      const event = { type: 'error', err: { message: '-- TYPE MISMATCH' } }
-      main.note({ kind: 'error', reason: event.err.message }, event)
-      side.note({ kind: 'error', reason: event.err.message }, event)
+      const error = { kind: 'error' as const, file: '/src/Main.elm', reason: '-- TYPE MISMATCH', modified: 1000 }
+      // Every module on the page is told, and of each time Vite has loaded the module for one request
+      main.note({ ...error })
+      side.note({ ...error })
+      main.note({ ...error })
       expect(devtools.updates().map(({ seq, kind }) => [seq, kind])).toEqual([[1, 'error']])
 
-      // The same error once more, as of compiling again
-      const next = structuredClone(event)
-      main.note({ kind: 'error', reason: next.err.message }, next)
-      side.note({ kind: 'error', reason: next.err.message }, next)
-      expect(devtools.updates().map(({ seq }) => seq)).toEqual([1, 2])
+      // Saved again with the same mistake, of another module, or with another mistake
+      main.note({ ...error, modified: 2000 })
+      main.note({ ...error, modified: 2000, file: '/src/Side.elm' })
+      main.note({ ...error, modified: 2000, file: '/src/Side.elm', reason: '-- NAMING ERROR' })
+      expect(devtools.updates().map(({ seq }) => seq)).toEqual([1, 2, 3, 4])
+
+      // The same as before, after it compiled in between
+      main.note({ kind: 'swap', file: '/src/Side.elm', modified: 3000 })
+      main.note({ ...error, modified: 2000, file: '/src/Side.elm', reason: '-- NAMING ERROR' })
+      expect(
+        devtools
+          .updates()
+          .map(({ kind }) => kind)
+          .slice(-2),
+      ).toEqual(['swap', 'error'])
     })
 
     it('goes on with the seq after a reload, through sessionStorage', () => {

@@ -100,7 +100,7 @@ if (import.meta.hot) {
   // The plugin tells when compiling fails, as Vite's own event of an error doesn't tell whose it is.
   // Every Elm module on the page gets the event, which the devtools note once
   import.meta.hot.on('vite-plugin-elm:error', (error) => {
-    if (devtools) devtools.note({ kind: 'error', file: error.file, reason: error.message, modified: error.modified }, error)
+    if (devtools) devtools.note({ kind: 'error', file: error.file, reason: error.message, modified: error.modified })
   })
 
   import.meta.hot.on('hot-update-dependents', (data) => {

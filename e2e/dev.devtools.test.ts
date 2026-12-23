@@ -103,7 +103,7 @@ describe('window.__VITE_PLUGIN_ELM__ on multiple Browser.element', () => {
       ['AnotherDescription', '/src/Description.elm'],
     ])
     await expect(page.evaluate(() => window.__VITE_PLUGIN_ELM__.model())).rejects.toThrow(
-      'Give the id or the module name of an app. Running: 1 (Description), 2 (AnotherDescription)',
+      'Give the id or the module name of an app, or an element of it. Running: 1 (Description), 2 (AnotherDescription)',
     )
     expect(await page.evaluate(() => window.__VITE_PLUGIN_ELM__.model('Description'))).toBeDefined()
   })
