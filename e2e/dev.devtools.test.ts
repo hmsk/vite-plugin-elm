@@ -112,7 +112,7 @@ describe('window.__VITE_PLUGIN_ELM__ on multiple Browser.element', () => {
 describe('window.__VITE_PLUGIN_ELM__ on custom elements', () => {
   const countIn = (selector: string) =>
     example.page.evaluate(
-      (selector) => window.__VITE_PLUGIN_ELM__.model<{ count: number }>(document.querySelector(selector)!).count,
+      (selector) => window.__VITE_PLUGIN_ELM__.model<{ count: number }>(document.querySelector(selector)).count,
       selector,
     )
 
@@ -154,6 +154,42 @@ describe('window.__VITE_PLUGIN_ELM__ on custom elements', () => {
     await page.getByText('Apples = 3').waitFor()
     expect(await countIn('shadow-counter')).toBe(1)
     expect(await countIn('elm-counter[label="Added"]')).toBe(2)
+  })
+
+  test('picks the app that renders an element, like a button to click', async () => {
+    const { page } = example
+    await example.goto('/custom-elements.html')
+    await page.waitForFunction(() => window.__VITE_PLUGIN_ELM__?.apps().length === 2)
+    await page.locator('shadow-counter button').click()
+
+    expect(await countIn('elm-counter[label="Apples"] button')).toBe(3)
+    expect(
+      await page.evaluate(
+        () =>
+          window.__VITE_PLUGIN_ELM__.model<{ count: number }>(
+            document.querySelector('shadow-counter')!.shadowRoot!.querySelector('button'),
+          ).count,
+      ),
+    ).toBe(1)
+    // Not in an app, nor rendered by one
+    await expect(page.evaluate(() => window.__VITE_PLUGIN_ELM__.model(document.getElementById('add')))).rejects.toThrow(
+      'No Elm app runs in the element or renders it. Running: 1 (Counter), 2 (Counter)',
+    )
+    await expect(
+      page.evaluate(() => window.__VITE_PLUGIN_ELM__.model(document.querySelector('#nope'))),
+    ).rejects.toThrow('The element is null. Does its selector find one?')
+  })
+
+  test('picks a Browser.application by an element of its view', async () => {
+    const { page } = example
+    await example.goto('/application.html')
+    await ready(page)
+    await page.getByLabel('Count').click()
+    expect(
+      await page.evaluate(
+        () => window.__VITE_PLUGIN_ELM__.model<{ clicks: number }>(document.querySelector('h1')).clicks,
+      ),
+    ).toBe(1)
   })
 })
 

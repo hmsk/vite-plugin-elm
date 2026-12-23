@@ -39,16 +39,17 @@ export interface Update {
 
 /**
  * `window.__VITE_PLUGIN_ELM__` on the dev server, for people and AI agents to look into running Elm apps.
- * `app` is an id or a module name from `apps()`, or an element that the app runs in, e.g. a custom element, and can be
- * left out while one app runs.
+ * `app` is an id or a module name from `apps()`, or an element that the app runs in, e.g. a custom element, or that the
+ * app renders, e.g. its button, and can be left out while one app runs.
+ * An element may be null, as a selector gives it, which is an error to tell that it found none.
  */
 export interface Devtools {
   // Those running in the element, with one given
-  apps: (within?: Node) => App[]
+  apps: (within?: Node | null) => App[]
   // The current model, converted to plain values that JSON can hold. Give its type to read it in TypeScript
-  model: <Model = unknown>(app?: number | string | Node) => Model
+  model: <Model = unknown>(app?: number | string | Node | null) => Model
   // The latest Msgs, oldest first, converted like the model
-  msgs: (app?: number | string | Node, options?: { after?: number }) => RecordedMsg[]
+  msgs: (app?: number | string | Node | null, options?: { after?: number }) => RecordedMsg[]
   // What the dev server has brought to the page, oldest first: the modules loaded, the swaps and the reload of HMR,
   // and compile errors. The latest 100 since the page loaded
   updates: (options?: { after?: number }) => Update[]
@@ -232,22 +233,41 @@ export const installDevtools = (
   }
 
   // Out of a shadow root to its host as well, which `contains` of the element doesn't follow
+  const parentOf = (node: Node) => node.parentNode ?? (node as Partial<ShadowRoot>).host ?? null
   const isWithin = (node: Node | null, element: Node) => {
-    for (let at = node; at; at = at.parentNode ?? (at as Partial<ShadowRoot>).host ?? null) {
+    for (let at = node; at; at = parentOf(at)) {
       if (at === element) return true
     }
     return false
   }
+  // A selector that finds nothing gives null, which would otherwise pass for an element with no app
+  const given = (element: Node | null) => {
+    if (element === null) throw new Error('The element is null. Does its selector find one?')
+    return element
+  }
   const runningIn = (element: Node) => [...apps.values()].filter(({ node }) => isWithin(node(), element))
+  // The app that renders the element, the closest one where an app runs in what another renders
+  const runningAround = (element: Node) => {
+    const running = [...apps.values()]
+    for (let at: Node | null = element; at; at = parentOf(at)) {
+      const app = running.find(({ node }) => node() === at)
+      if (app) return app
+    }
+  }
 
-  const pick = (app?: number | string | Node) => {
+  const pick = (app?: number | string | Node | null) => {
     const running = [...apps.values()]
     const list = (some: typeof running) => some.map(({ id, module }) => `${id} (${module})`).join(', ')
+    const element = typeof app === 'object' ? given(app) : undefined
     if (running.length === 0) throw new Error('No Elm app is running')
-    if (typeof app === 'object') {
-      const found = runningIn(app)
+    if (element) {
+      const found = runningIn(element)
       if (found.length === 1) return found[0]
-      if (found.length === 0) throw new Error(`No Elm app runs in the element. Running: ${list(running)}`)
+      if (found.length === 0) {
+        const around = runningAround(element)
+        if (around) return around
+        throw new Error(`No Elm app runs in the element or renders it. Running: ${list(running)}`)
+      }
       throw new Error(
         `Give the id of an app, or an element that one app runs in. Running in the element: ${list(found)}`,
       )
@@ -260,8 +280,12 @@ export const installDevtools = (
 
   const devtools: Devtools = {
     apps: (within) =>
-      (within ? runningIn(within) : [...apps.values()]).map(({ id, module, file }) => ({ id, module, file })),
-    model: <Model>(app?: number | string | Node) => convert(pick(app).model()) as Model,
+      (within === undefined ? [...apps.values()] : runningIn(given(within))).map(({ id, module, file }) => ({
+        id,
+        module,
+        file,
+      })),
+    model: <Model>(app?: number | string | Node | null) => convert(pick(app).model()) as Model,
     msgs: (app, { after = 0 } = {}) =>
       pick(app)
         .msgs.filter(({ seq }) => seq > after)

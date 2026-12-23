@@ -143,7 +143,7 @@ elm.msgs()
 ```
 
 - `model(app?)` gives the current model. `app` is an `id` or a `module` from `apps()`, and can be left out while one app runs.
-- `app` can also be an element that the app runs in, to pick one among those of a module, like one of several [custom elements](#custom-elements): `elm.model(document.querySelector('#second'))`. `apps(element)` lists the apps running in it.
+- `app` can also be an element that the app runs in, to pick one among those of a module, like one of several [custom elements](#custom-elements): `elm.model(document.querySelector('#second'))`. So can an element that the app renders, like a button you click. `apps(element)` lists the apps running in it. A selector that finds none gives null, which is an error that says so.
 - `msgs(app?, { after? })` gives the latest 1000 Msgs of the app, oldest first. Pass the `seq` of one you have seen as `after` to get those that came later.
 - `name` is the outermost variant of a Msg, and `path` goes on through the Msgs it wraps: `ClapMsg (GotMe (Err Unreachable))` has `ClapMsg` as `name` and `['ClapMsg', 'GotMe']` as `path`.
 - Msgs that come all the time, like those of `Time.every` or `Browser.Events.onAnimationFrame`, push the others out of the 1000. Name them in [`devtools.ignoreMsgs`](#devtools-default-true) to leave them out of the record.

@@ -161,12 +161,52 @@ describe('installDevtools', () => {
     expect(devtools.apps(first)).toEqual([{ id: 1, module: 'Counter', file: '/src/Counter.elm' }])
     expect(devtools.apps(page).map(({ id }) => id)).toEqual([1, 2])
     expect(devtools.apps(nodeIn(page))).toEqual([])
-    expect(() => devtools.model(nodeIn(page))).toThrow(
-      'No Elm app runs in the element. Running: 1 (Counter), 2 (Counter), 3 (Worker)',
+    expect(() => devtools.model(nodeIn(null))).toThrow(
+      'No Elm app runs in the element or renders it. Running: 1 (Counter), 2 (Counter), 3 (Worker)',
     )
     expect(() => devtools.model(page)).toThrow(
       'Give the id of an app, or an element that one app runs in. Running in the element: 1 (Counter), 2 (Counter)',
     )
+  })
+
+  it('picks the app that renders an element, the closest one', () => {
+    const { devtools, hooks } = setup()
+    const body = nodeIn(null)
+    const host = nodeIn(nodeIn(body))
+    const shadowRoot = nodeIn(null, host)
+    const rendered = nodeIn(shadowRoot)
+    addApp(
+      hooks,
+      'Main',
+      () => 'main',
+      () => body,
+    )
+    addApp(
+      hooks,
+      'Counter',
+      () => 'counter',
+      () => rendered,
+    )
+
+    expect(devtools.model(nodeIn(nodeIn(body)))).toBe('main')
+    expect(devtools.model(nodeIn(nodeIn(rendered)))).toBe('counter')
+    expect(devtools.msgs(nodeIn(rendered))).toEqual([])
+    // An element with an app in it means that one, not the one that renders the element
+    expect(devtools.model(host)).toBe('counter')
+    // Listing stays about what runs in the element
+    expect(devtools.apps(nodeIn(rendered))).toEqual([])
+  })
+
+  it('tells that an element is null, as a selector that finds none gives', () => {
+    const { devtools, hooks } = setup()
+    const message = 'The element is null. Does its selector find one?'
+    expect(() => devtools.model(null)).toThrow(message)
+    addApp(hooks, 'Main')
+
+    expect(() => devtools.model(null)).toThrow(message)
+    expect(() => devtools.msgs(null)).toThrow(message)
+    expect(() => devtools.apps(null)).toThrow(message)
+    expect(devtools.apps(undefined)).toHaveLength(1)
   })
 
   it('follows where an app renders now', () => {
