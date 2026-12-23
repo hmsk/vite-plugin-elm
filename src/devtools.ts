@@ -275,7 +275,7 @@ export const installDevtools = (
     const found = app === undefined ? running : running.filter(({ id, module }) => id === app || module === app)
     if (found.length === 1) return found[0]
     if (found.length === 0) throw new Error(`No Elm app matches ${JSON.stringify(app)}. Running: ${list(running)}`)
-    throw new Error(`Give the id or the module name of an app. Running: ${list(running)}`)
+    throw new Error(`Give the id or the module name of an app, or an element of it. Running: ${list(running)}`)
   }
 
   const devtools: Devtools = {

@@ -232,7 +232,9 @@ describe('installDevtools', () => {
     addApp(hooks, 'Side', () => 'side')
     expect(devtools.model(1)).toBe('main')
     expect(devtools.model('Side')).toBe('side')
-    expect(() => devtools.model()).toThrow('Give the id or the module name of an app. Running: 1 (Main), 2 (Side)')
+    expect(() => devtools.model()).toThrow(
+      'Give the id or the module name of an app, or an element of it. Running: 1 (Main), 2 (Side)',
+    )
     expect(() => devtools.model('Other')).toThrow('No Elm app matches "Other". Running: 1 (Main), 2 (Side)')
   })
 
