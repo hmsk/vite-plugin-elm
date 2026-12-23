@@ -13,6 +13,9 @@ import { parseOptions, type InputOptions, type ParsedOptions } from './pluginOpt
 import { updateReport } from './report.js'
 
 const trimDebugMessage = (code: string): string => code.replace(/(console\.warn\('Compiled in DEBUG mode)/, '// $1')
+// How many times a module compiles in one go while its files change during each
+const compilationsInARow = 3
+
 // The path of a module as the page has it, like `import.meta.url` there, without the query
 const servedFile = (url: string | undefined) => (url ? decodeURIComponent(new URL(url, 'file://').pathname) : undefined)
 const viteProjectPath = (dependency: string) => `/${relative(process.cwd(), dependency)}`
@@ -148,11 +151,16 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
 
       compilableFiles.delete(id)
       const elmJsonDirs = targets.map((target) => findClosestElmJson(target))
-      const dependencies = [...new Set(targets.flatMap((target, i) => findLocalDependencies(target, elmJsonDirs[i])))]
       const elmJsons = [
         ...new Set(elmJsonDirs.flatMap((elmJsonDir) => (elmJsonDir ? [join(elmJsonDir, 'elm.json')] : []))),
       ]
-      compilableFiles.set(id, new Set([...accompanies, ...dependencies, ...elmJsons]))
+      // The modules that the targets import, as the files are now
+      const findDependencies = () => {
+        const found = [...new Set(targets.flatMap((target, i) => findLocalDependencies(target, elmJsonDirs[i])))]
+        compilableFiles.set(id, new Set([...accompanies, ...found, ...elmJsons]))
+        return found
+      }
+      let dependencies = findDependencies()
 
       // The directory `elm make` runs in
       const [elmJsonDir] = elmJsonDirs
@@ -165,16 +173,39 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
 
       const releaseLock = await acquireLock()
       try {
-        // For the devtools to tell which edit the page has. Read before compiling, so a file edited meanwhile, which
-        // compiles again, never counts as compiled here
-        const devtoolsOnPage = options.devtools && this.environment.mode === 'dev' ? this.environment : undefined
-        const modified = devtoolsOnPage
-          ? await latestModification([...targets, ...dependencies, ...elmJsons])
-          : undefined
+        const devServer = this.environment.mode === 'dev' ? this.environment : undefined
+        const devtoolsOnPage = options.devtools ? devServer : undefined
+        const modifiedNow = () => latestModification([...targets, ...dependencies, ...elmJsons])
+        // When the newest of the files was modified, read before compiling: for the devtools to tell which edit the
+        // page has, where a file edited meanwhile never counts as compiled
+        let modified: number | undefined
+        const compileOnce = async (): Promise<{ compiled: string } | { error: unknown }> => {
+          modified = devServer ? await modifiedNow() : undefined
+          try {
+            return { compiled: await compile(targets, options.compilerOptions, options.postprocess) }
+          } catch (error) {
+            return { error }
+          }
+        }
+        // The watcher tells nothing of a change within 50ms of another of the file, so nothing would compile a file
+        // written while this compiles. A change meanwhile compiles again here, up to a limit for files that keep
+        // changing, e.g. by a tool that writes one on every compilation
+        let result = await compileOnce()
+        for (let compilations = 1; devServer && (await modifiedNow()) !== modified; compilations++) {
+          if (compilations === compilationsInARow) {
+            this.warn(
+              `Files of ${viteProjectPath(pathname)} changed during each of ${compilations} compilations in a row. It stays as the last one compiled it.`,
+            )
+            break
+          }
+          dependencies = findDependencies()
+          result = await compileOnce()
+        }
         let compiled: string
-        try {
-          compiled = await compile(targets, options.compilerOptions, options.postprocess)
-        } catch (e) {
+        if ('compiled' in result) {
+          compiled = result.compiled
+        } else {
+          const e = result.error
           await report(e)
           // The module doesn't reach the page to tell, so its other Elm modules do
           devtoolsOnPage?.hot.send({
