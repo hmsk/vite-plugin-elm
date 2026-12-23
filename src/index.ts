@@ -56,6 +56,8 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
   const compilableFiles: Map<string, Set<string>> = new Map()
   // Importer of each `?with=` import, which accompanying paths are relative to
   const importersOfCombined: Map<string, string> = new Map()
+  // What each file was at its last update, by environment, as each of them is told of an update
+  const lastUpdates: Map<string, { content: string; modified: number | undefined }> = new Map()
 
   return {
     name: 'vite-plugin-elm',
@@ -83,7 +85,15 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       if (!valid && basename(file) !== 'elm.json') return
       // A file written in place is empty for a moment, and the watcher may report only that. Vite's `read` waits for
       // the content, so compiling doesn't read an empty file and miss the write that follows.
-      await read()
+      const content = await read()
+      const modified = await latestModification([file])
+
+      // On macOS, the watcher now and then reports one write twice, about 100 ms apart. The update of the first report
+      // has it already, so don't compile and swap again
+      const updateKey = `${this.environment.name}:${file}`
+      const lastUpdate = lastUpdates.get(updateKey)
+      if (lastUpdate && lastUpdate.content === content && lastUpdate.modified === modified) return []
+      lastUpdates.set(updateKey, { content, modified })
 
       const modulesToCompile: EnvironmentModuleNode[] = []
       compilableFiles.forEach((dependencies, compilableFile) => {
