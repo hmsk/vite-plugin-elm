@@ -61,8 +61,9 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
   const absentFiles: Map<string, Set<string>> = new Map()
   // Importer of each `?with=` import, which accompanying paths are relative to
   const importersOfCombined: Map<string, string> = new Map()
-  // What each file was at its last update, by environment, as each of them is told of an update
-  const lastUpdates: Map<string, { content: string; modified: number | undefined }> = new Map()
+  // What each file was at its last update, or null for one that was gone, by environment, as each of them is told of
+  // an update
+  const lastUpdates: Map<string, { content: string; modified: number | undefined } | null> = new Map()
   // The watcher of the dev server, to tell of changes that it left out
   let watcher: { emit: (event: 'change', file: string) => unknown } | undefined
   // How many compilations of each module in a row had files changing during them
@@ -95,25 +96,31 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       // Changing elm.json, e.g. by `elm install`, changes what Elm files compile to
       if (!valid && basename(file) !== 'elm.json') return
 
-      const updateKey = `${this.environment.name}:${file}`
-      if (type === 'delete') {
-        lastUpdates.delete(updateKey)
-      } else {
-        // A file written in place is empty for a moment, and the watcher may report only that. Vite's `read` waits for
-        // the content, so compiling doesn't read an empty file and miss the write that follows.
-        const content = await read()
-        const modified = await latestModification([file])
+      // What the file is now. A file written in place is empty for a moment, and the watcher may report only that.
+      // Vite's `read` waits for the content, so compiling doesn't read an empty file and miss the write that follows.
+      // Null for a file that isn't there: one taken away, which the watcher may tell of as changed first
+      const now =
+        type === 'delete'
+          ? null
+          : await Promise.resolve()
+              .then(read)
+              .then(
+                async (content) => ({ content, modified: await latestModification([file]) }),
+                () => null,
+              )
 
-        // On macOS, the watcher now and then reports one write twice, about 100 ms apart. The update of the first
-        // report has it already, so don't compile and swap again
-        const lastUpdate = lastUpdates.get(updateKey)
-        if (lastUpdate && lastUpdate.content === content && lastUpdate.modified === modified) return []
-        lastUpdates.set(updateKey, { content, modified })
+      // On macOS, the watcher now and then reports one write twice, about 100 ms apart. The update of the first report
+      // has it already, so don't compile and swap again. The same goes for a file that is gone
+      const updateKey = `${this.environment.name}:${file}`
+      const last = lastUpdates.get(updateKey)
+      if (now === null ? last === null : last && last.content === now.content && last.modified === now.modified) {
+        return []
       }
+      lastUpdates.set(updateKey, now)
 
       // A file that is made matters to what imports a module that wasn't there, which fails to compile until then.
       // One that is taken away matters as a changed one does, to what compiles with it
-      const compilingWith = type === 'create' ? absentFiles : compilableFiles
+      const compilingWith = type === 'create' && now ? absentFiles : compilableFiles
       const modulesToCompile: EnvironmentModuleNode[] = []
       compilingWith.forEach((dependencies, compilableFile) => {
         if (dependencies.has(normalize(file))) {
@@ -135,7 +142,7 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
         return modulesToCompile
       } else {
         // The file of a module itself, which is Vite's to update. Making or taking away another one updates nothing
-        return type === 'update' ? modules : undefined
+        return type === 'update' && now ? modules : undefined
       }
     },
     async load(id) {
