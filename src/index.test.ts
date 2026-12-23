@@ -109,12 +109,15 @@ _Platform_export({'Main':{'init':function() { return 'hello'; }}});}(this));`
       warn: (message: string) => warnings.push(message),
     }
     const hook = plugin({ compiler: { compile } }).load as (this: unknown, id: string) => Promise<{ code: string }>
-    return hook.call(context, main)
+    // As Vite gives it: with forward slashes on Windows as well
+    return hook.call(context, main.split(path.sep).join('/'))
   }
   const modifiedIn = ({ code }: { code: string }) => Number(/const modified = ([\d.]+)/.exec(code)?.[1])
 
   beforeEach(() => {
-    project = mkdtempSync(path.join(tmpdir(), 'vite-plugin-elm-load-'))
+    // On the drive of the working directory, which the plugin takes the id of a module to be on. The directory for
+    // temporary files is on another one on Windows of CI
+    project = mkdtempSync(path.join(process.cwd(), 'node_modules', '.vite-plugin-elm-load-'))
     main = path.join(project, 'src', 'Main.elm')
     mkdirSync(path.dirname(main))
     writeFileSync(path.join(project, 'elm.json'), '{ "source-directories": ["src"] }')
