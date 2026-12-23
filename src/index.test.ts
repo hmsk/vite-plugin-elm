@@ -1,8 +1,15 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import path from 'path'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { elmMake } from './elmMake.js'
 import { plugin } from './index.js'
+
+// For the tests of load to count how many times elm runs
+vi.mock('./elmMake.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./elmMake.js')>()),
+  elmMake: vi.fn(),
+}))
 
 describe('hotUpdate', () => {
   const hotUpdate = plugin().hotUpdate as (this: unknown, options: unknown) => Promise<unknown>
@@ -98,9 +105,11 @@ _Platform_export({'Main':{'init':function() { return 'hello'; }}});}(this));`
     return statSync(main).mtimeMs
   }
   // A dev server with the plugin, which loads the main file with the compiler given each time
-  const serve = ({ mode = 'dev', watched = true } = {}) => {
+  // With a custom compiler unless `elm`, which stands for running elm
+  const serve = ({ mode = 'dev', watched = true, elm: runsElm = false } = {}) => {
     let compile = async () => compiled
-    const elm = plugin({ compiler: { compile: () => compile() } })
+    vi.mocked(elmMake).mockImplementation(() => compile())
+    const elm = plugin(runsElm ? {} : { compiler: { compile: () => compile() } })
     if (watched) {
       const configureServer = elm.configureServer as (this: unknown, server: unknown) => void
       configureServer.call(undefined, {
@@ -145,6 +154,105 @@ _Platform_export({'Main':{'init':function() { return 'hello'; }}});}(this));`
 
   afterEach(() => {
     rmSync(project, { recursive: true, force: true })
+    vi.mocked(elmMake).mockReset()
+    vi.useRealTimers()
+  })
+
+  describe('for the same files as the last compilation', () => {
+    // How many times elm has run, with what it gives
+    let runs: number
+    const running = async () => {
+      runs++
+      return compiled
+    }
+
+    beforeEach(() => {
+      runs = 0
+    })
+
+    test('takes that again right after it, as when Vite loads a module twice for one request', async () => {
+      const load = serve({ elm: true })
+      const first = await load(running)
+      const second = await load(running)
+
+      expect(runs).toBe(1)
+      expect(second.code).toBe(first.code)
+      expect(told).toEqual([])
+    })
+
+    test('compiles again once a file has other contents', async () => {
+      const load = serve({ elm: true })
+      await load(running)
+      writeFileSync(main, 'module Main exposing (main)\n\n-- edited\n')
+      await load(running)
+
+      expect(runs).toBe(2)
+    })
+
+    test('takes it again for a file that was only touched, with the time of that', async () => {
+      const load = serve({ elm: true })
+      await load(running)
+      const touchedAt = touch()
+      const second = await load(running)
+
+      expect(runs).toBe(1)
+      expect(modifiedIn(second)).toBe(touchedAt)
+    })
+
+    test('compiles again after a compilation that a file changed during', async () => {
+      const load = serve({ elm: true })
+      await load(async () => {
+        runs++
+        writeFileSync(main, 'module Main exposing (main)\n\n-- edited meanwhile\n')
+        return compiled
+      })
+      await load(running)
+
+      expect(runs).toBe(2)
+    })
+
+    test('takes an error again', async () => {
+      const load = serve({ elm: true })
+      const failing = async () => {
+        runs++
+        throw new Error('still wrong')
+      }
+      await expect(load(failing)).rejects.toThrow('still wrong')
+      await expect(load(failing)).rejects.toThrow('still wrong')
+
+      expect(runs).toBe(1)
+      // The page notes it once, as it's of the same file, time and message
+      expect(sent).toHaveLength(2)
+    })
+
+    test('compiles again a moment later, in case something else than these files has changed', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      const load = serve({ elm: true })
+      await load(running)
+      vi.setSystemTime(Date.now() + 999)
+      await load(running)
+      expect(runs).toBe(1)
+
+      vi.setSystemTime(Date.now() + 2)
+      await load(running)
+      expect(runs).toBe(2)
+    })
+
+    test('always runs a custom compiler, which may take more than these files', async () => {
+      const load = serve()
+      await load(running)
+      await load(running)
+
+      expect(runs).toBe(2)
+    })
+
+    test('compiles every time in a build', async () => {
+      const load = serve({ elm: true, mode: 'build' })
+      await load(running)
+      await load(running)
+
+      expect(runs).toBe(2)
+    })
   })
 
   test('tells the watcher nothing while no file changes', async () => {

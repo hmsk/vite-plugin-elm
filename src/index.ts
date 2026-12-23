@@ -6,13 +6,17 @@ import { isFileLoadingAllowed, normalizePath, type EnvironmentModuleNode, type P
 import { compile, findClosestElmJson } from './compiler.js'
 import { findLocalDependencies, parseModuleName } from './dependencies.js'
 import { ElmCompileError } from './elmMake.js'
-import { latestModification, modifications } from './files.js'
+import { latestModification, snapshot } from './files.js'
 import { injectHMR } from './hmrInjector.js'
 import { acquireLock } from './mutex.js'
 import { parseOptions, type InputOptions, type ParsedOptions } from './pluginOptions.js'
 import { updateReport } from './report.js'
 
 const trimDebugMessage = (code: string): string => code.replace(/(console\.warn\('Compiled in DEBUG mode)/, '// $1')
+// For how long a compilation is taken again for the same files, in ms. Only for a moment: later, a load compiles as
+// it always has, in case something that the plugin doesn't look at has changed
+const reusedWithin = 1_000
+
 // The path of a module as the page has it, like `import.meta.url` there, without the query
 const servedFile = (url: string | undefined) => (url ? decodeURIComponent(new URL(url, 'file://').pathname) : undefined)
 const viteProjectPath = (dependency: string) => `/${relative(process.cwd(), dependency)}`
@@ -58,6 +62,9 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
   const importersOfCombined: Map<string, string> = new Map()
   // What each file was at its last update, by environment, as each of them is told of an update
   const lastUpdates: Map<string, { content: string; modified: number | undefined }> = new Map()
+  // The last compilation of each module on the dev server, with the key of the files it compiled
+  const compilations: Map<string, { key: string; result: { compiled: string } | { error: unknown }; at: number }> =
+    new Map()
   // The watcher of the dev server, to tell of changes that it left out
   let watcher: { emit: (event: 'change', file: string) => unknown } | undefined
 
@@ -173,26 +180,43 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
         const devServer = this.environment.mode === 'dev' ? this.environment : undefined
         const devtoolsOnPage = options.devtools ? devServer : undefined
         const sources = [...targets, ...dependencies, ...elmJsons]
-        const before = devServer ? await modifications(sources) : undefined
+        const before = devServer ? await snapshot(sources) : undefined
         // When the newest of the files was modified, read before compiling: for the devtools to tell which edit the
         // page has, where a file edited meanwhile never counts as compiled
-        const known = [...(before?.values() ?? [])].filter((time) => time !== undefined)
+        const known = [...(before?.modified.values() ?? [])].filter((time) => time !== undefined)
         const modified = known.length > 0 ? Math.max(...known) : undefined
+        // Vite may load a module twice for one request of the page, and updates queue up while saving on and on, each
+        // for the same files as the one before. A custom compiler may take more than these files, so it always runs
+        const last = before && !('compile' in options.compilerOptions) ? compilations.get(id) : undefined
         let result: { compiled: string } | { error: unknown }
-        try {
-          result = { compiled: await compile(targets, options.compilerOptions, options.postprocess) }
-        } catch (error) {
-          result = { error }
+        let changed: string[] = []
+        if (before && last && last.key === before.key && Date.now() - last.at < reusedWithin) {
+          result = last.result
+        } else {
+          try {
+            result = { compiled: await compile(targets, options.compilerOptions, options.postprocess) }
+          } catch (error) {
+            result = { error }
+          }
+          if (before) {
+            const after = await snapshot(sources)
+            changed = [...after.modified]
+              .filter(([file, time]) => before.modified.get(file) !== time)
+              .map(([file]) => file)
+            // To take again only what is of the files as they are, not of a state between two
+            if (after.key === before.key) {
+              compilations.set(id, { key: before.key, result, at: Date.now() })
+            } else {
+              compilations.delete(id)
+            }
+          }
         }
         // The watcher tells nothing of a change within 50ms of another of the file, so a file written while this
-        // compiled may never compile. Tell Vite of those, which updates the module unless it has done for that write
-        const changed = before
-          ? [...(await modifications(sources))].filter(([file, time]) => before.get(file) !== time)
-          : []
+        // compiled may never compile. Tell Vite of those, which updates the module unless it has done for that write.
         // Every time, with no limit for files that keep changing: it ends with the changes, as nothing is told once a
         // compilation has none. What writes a file with every compilation goes on by the watcher alone anyway, and a
         // limit would leave out the last save of many in a row
-        for (const [file] of changed) watcher?.emit('change', resolve(file))
+        for (const file of changed) watcher?.emit('change', resolve(file))
         let compiled: string
         if ('compiled' in result) {
           compiled = result.compiled
