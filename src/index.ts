@@ -118,12 +118,13 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       }
       lastUpdates.set(updateKey, now)
 
-      // A file that is made matters to what imports a module that wasn't there, which fails to compile until then.
+      // A file that is there now also matters to what imports a module that wasn't there, which fails to compile
+      // until then. However it's told of: the watcher may tell of a file just made as changed as well, and that first.
       // One that is taken away matters as a changed one does, to what compiles with it
-      const compilingWith = type === 'create' && now ? absentFiles : compilableFiles
+      const changed = normalize(file)
       const modulesToCompile: EnvironmentModuleNode[] = []
-      compilingWith.forEach((dependencies, compilableFile) => {
-        if (dependencies.has(normalize(file))) {
+      compilableFiles.forEach((dependencies, compilableFile) => {
+        if (dependencies.has(changed) || (now && absentFiles.get(compilableFile)?.has(changed))) {
           const module = this.environment.moduleGraph.getModuleById(compilableFile)
           if (module) modulesToCompile.push(module)
         }

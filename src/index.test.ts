@@ -127,11 +127,21 @@ _Platform_export({'Main':{'init':function() { return 'hello'; }}});}(this));`
     expect(invalidated).toEqual([module])
   })
 
+  test('compiles it for a file made that is told of as changed first, and once', async () => {
+    writeFileSync(path.join(project, 'src', 'Made.elm'), 'module Made exposing (made)\n')
+    // As the watcher on Linux may tell of a file just made: changed, then made, both of the one write
+    expect(await update('update', 'src/Made.elm')).toEqual([module])
+    expect(await update('create', 'src/Made.elm')).toEqual([])
+    expect(invalidated).toEqual([module])
+  })
+
   test('updates nothing for a file made that no import is of', async () => {
     expect(await update('create', 'src/Other.elm')).toBeUndefined()
-    // Nor for one that is there already, which the module compiles with
-    expect(await update('create', 'src/Kept.elm')).toBeUndefined()
     expect(invalidated).toEqual([])
+  })
+
+  test('compiles for a file told of as made that the module compiles with already, as one saved by replacing it', async () => {
+    expect(await update('create', 'src/Kept.elm')).toEqual([module])
   })
 
   test('compiles what imports a module again once its file is taken away', async () => {
