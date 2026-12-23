@@ -87,7 +87,8 @@ _Platform_export({'Main':{'init':function() { return 'hello'; }}});}(this));`
 
   let project: string
   let main: string
-  let warnings: string[]
+  // What the watcher of the dev server is told of
+  let told: string[]
   let sent: { event: string; data: { modified: number } }[]
   // Sets when the file was modified, a second later with each call
   let touched: number
@@ -96,7 +97,16 @@ _Platform_export({'Main':{'init':function() { return 'hello'; }}});}(this));`
     utimesSync(main, modifiedAt, modifiedAt)
     return statSync(main).mtimeMs
   }
-  const load = (compile: () => Promise<string>, mode = 'dev') => {
+  // A dev server with the plugin, which loads the main file with the compiler given each time
+  const serve = ({ mode = 'dev', watched = true } = {}) => {
+    let compile = async () => compiled
+    const elm = plugin({ compiler: { compile: () => compile() } })
+    if (watched) {
+      const configureServer = elm.configureServer as (this: unknown, server: unknown) => void
+      configureServer.call(undefined, {
+        watcher: { emit: (event: string, file: string) => told.push(`${event} ${file}`) },
+      })
+    }
     const context = {
       environment: {
         mode,
@@ -106,11 +116,14 @@ _Platform_export({'Main':{'init':function() { return 'hello'; }}});}(this));`
         moduleGraph: { getModuleById: () => ({ url: '/src/Main.elm' }) },
       },
       addWatchFile: () => {},
-      warn: (message: string) => warnings.push(message),
+      warn: () => {},
     }
-    const hook = plugin({ compiler: { compile } }).load as (this: unknown, id: string) => Promise<{ code: string }>
-    // As Vite gives it: with forward slashes on Windows as well
-    return hook.call(context, main.split(path.sep).join('/'))
+    const hook = elm.load as (this: unknown, id: string) => Promise<{ code: string }>
+    return (compiler: () => Promise<string> = async () => compiled) => {
+      compile = compiler
+      // As Vite gives it: with forward slashes on Windows as well
+      return hook.call(context, main.split(path.sep).join('/'))
+    }
   }
   const modifiedIn = ({ code }: { code: string }) => Number(/const modified = ([\d.]+)/.exec(code)?.[1])
 
@@ -124,7 +137,7 @@ _Platform_export({'Main':{'init':function() { return 'hello'; }}});}(this));`
     writeFileSync(main, 'module Main exposing (main)\n')
     const created = new Date(Date.UTC(2026, 10, 1))
     utimesSync(path.join(project, 'elm.json'), created, created)
-    warnings = []
+    told = []
     sent = []
     touched = 0
     touch()
@@ -134,80 +147,70 @@ _Platform_export({'Main':{'init':function() { return 'hello'; }}});}(this));`
     rmSync(project, { recursive: true, force: true })
   })
 
-  test('compiles once while no file changes', async () => {
-    let compilations = 0
-    const loaded = await load(async () => (compilations++, compiled))
+  test('tells the watcher nothing while no file changes', async () => {
+    const loaded = await serve()()
 
-    expect(compilations).toBe(1)
     expect(modifiedIn(loaded)).toBe(statSync(main).mtimeMs)
-    expect(warnings).toEqual([])
+    expect(told).toEqual([])
   })
 
-  test('compiles again when a file changed while compiling, which the watcher may not tell of', async () => {
-    let compilations = 0
-    let edited = 0
-    const loaded = await load(async () => {
-      if (++compilations === 1) edited = touch()
+  test('tells the watcher of a file that changed while compiling, which it may have left out', async () => {
+    const before = statSync(main).mtimeMs
+    const loaded = await serve()(async () => {
+      touch()
       return compiled
     })
 
-    expect(compilations).toBe(2)
-    expect(modifiedIn(loaded)).toBe(edited)
-    expect(warnings).toEqual([])
+    expect(told).toEqual([`change ${main}`])
+    // Of before compiling, as this may not have what came during it
+    expect(modifiedIn(loaded)).toBe(before)
   })
 
-  test('leaves out the error of a compilation that files changed during', async () => {
-    let compilations = 0
-    const loaded = await load(async () => {
-      if (++compilations === 1) {
-        touch()
-        throw new Error('of what the file was in between')
-      }
-      return compiled
-    })
-
-    expect(compilations).toBe(2)
-    expect(loaded.code).toContain('export const Elm')
-    expect(sent).toEqual([])
-  })
-
-  test('tells an error with when the files it compiled were modified', async () => {
-    let edited = 0
-    const loading = load(async () => {
-      if (edited === 0) edited = touch()
+  test('tells the page of an error, with when the files it compiled were modified', async () => {
+    const loading = serve()(async () => {
       throw new Error('still wrong')
     })
 
     await expect(loading).rejects.toThrow('still wrong')
-    expect(sent).toMatchObject([{ event: 'vite-plugin-elm:error', data: { file: '/src/Main.elm', modified: edited } }])
+    expect(sent).toMatchObject([
+      { event: 'vite-plugin-elm:error', data: { file: '/src/Main.elm', modified: statSync(main).mtimeMs } },
+    ])
+    expect(told).toEqual([])
   })
 
-  test('stops at 3 compilations in a row for files that keep changing', async () => {
-    let compilations = 0
-    const before: number[] = []
-    const loaded = await load(async () => {
-      compilations++
-      before.push(statSync(main).mtimeMs)
+  test('tells the watcher when compiling fails as well, and not the page of an error between two states', async () => {
+    const loading = serve()(async () => {
       touch()
-      return compiled
+      throw new Error('of what the file was then')
     })
 
-    expect(compilations).toBe(3)
-    // Of before the last one, as it may not have what came during it
-    expect(modifiedIn(loaded)).toBe(before[2])
-    expect(warnings).toHaveLength(1)
-    expect(warnings[0]).toContain('changed during each of 3 compilations in a row')
+    await expect(loading).rejects.toThrow('of what the file was then')
+    expect(told).toEqual([`change ${main}`])
+    expect(sent).toEqual([])
   })
 
-  test('compiles once in a build', async () => {
-    let compilations = 0
-    await load(async () => {
-      compilations++
+  test('stops telling after 3 compilations in a row for files that keep changing, until one in peace', async () => {
+    const load = serve()
+    const changing = async () => {
       touch()
       return compiled
-    }, 'build')
+    }
+    for (let i = 0; i < 5; i++) await load(changing)
+    expect(told).toHaveLength(3)
 
-    expect(compilations).toBe(1)
-    expect(warnings).toEqual([])
+    await load()
+    await load(changing)
+    expect(told).toHaveLength(4)
+  })
+
+  test('tells nothing in a build, or with no dev server', async () => {
+    const changing = async () => {
+      touch()
+      return compiled
+    }
+    await serve({ mode: 'build' })(changing)
+    await serve({ watched: false })(changing)
+
+    expect(told).toEqual([])
   })
 })

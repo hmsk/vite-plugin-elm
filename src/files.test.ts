@@ -3,7 +3,7 @@ import { tmpdir } from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { latestModification } from './files.js'
+import { latestModification, modifications } from './files.js'
 
 describe('latestModification', () => {
   let directory: string
@@ -36,5 +36,15 @@ describe('latestModification', () => {
     expect(await latestModification([path.join(directory, 'Gone.elm'), file])).toBe(statSync(file).mtimeMs)
     expect(await latestModification([path.join(directory, 'Gone.elm')])).toBeUndefined()
     expect(await latestModification([])).toBeUndefined()
+  })
+
+  it('gives when each of the files was modified, and undefined for one that is not there', async () => {
+    const file = write('Main.elm', new Date('2026-12-01T00:00:00.000Z'))
+    const gone = path.join(directory, 'Gone.elm')
+
+    expect([...(await modifications([file, gone]))]).toEqual([
+      [file, statSync(file).mtimeMs],
+      [gone, undefined],
+    ])
   })
 })
