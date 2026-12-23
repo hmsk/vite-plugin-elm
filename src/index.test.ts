@@ -79,6 +79,69 @@ describe('hotUpdate', () => {
   })
 })
 
+describe('hotUpdate for a file made or taken away', () => {
+  const compiled = `(function(scope){
+'use strict';
+function _Platform_export(exports) { scope['Elm'] = exports; }
+_Platform_export({'Main':{'init':function() { return 'hello'; }}});}(this));`
+
+  let project: string
+  // As Vite gives them: with forward slashes on Windows as well
+  const inProject = (file: string) => path.join(project, file).split(path.sep).join('/')
+  // The module of the main file, which is given back when it's to compile again
+  const module = { url: '/src/Main.elm' }
+  let invalidated: unknown[]
+  let update: (type: string, file: string) => Promise<unknown>
+
+  beforeEach(async () => {
+    // On the drive of the working directory, as for the tests of load
+    project = mkdtempSync(path.join(process.cwd(), 'node_modules', '.vite-plugin-elm-made-'))
+    mkdirSync(path.join(project, 'src'))
+    writeFileSync(path.join(project, 'elm.json'), '{ "source-directories": ["src"] }')
+    writeFileSync(path.join(project, 'src', 'Main.elm'), 'module Main exposing (main)\nimport Kept\nimport Made\n')
+    writeFileSync(path.join(project, 'src', 'Kept.elm'), 'module Kept exposing (kept)\n')
+    invalidated = []
+    const environment = {
+      name: 'client',
+      mode: 'dev',
+      config: { command: 'build' },
+      hot: { send: () => {} },
+      moduleGraph: { getModuleById: () => module, invalidateModule: (node: unknown) => invalidated.push(node) },
+    }
+    const elm = plugin({ compiler: { compile: async () => compiled } })
+    const load = elm.load as (this: unknown, id: string) => Promise<unknown>
+    await load.call({ environment, addWatchFile: () => {}, warn: () => {} }, inProject('src/Main.elm'))
+    const hotUpdate = elm.hotUpdate as (this: unknown, options: unknown) => Promise<unknown>
+    update = (type, file) =>
+      hotUpdate.call({ environment }, { type, file: inProject(file), modules: [], read: async () => 'content' })
+  })
+
+  afterEach(() => {
+    rmSync(project, { recursive: true, force: true })
+  })
+
+  test('compiles what imports a module again once its file is made', async () => {
+    expect(await update('create', 'src/Made.elm')).toEqual([module])
+    expect(invalidated).toEqual([module])
+  })
+
+  test('updates nothing for a file made that no import is of', async () => {
+    expect(await update('create', 'src/Other.elm')).toBeUndefined()
+    // Nor for one that is there already, which the module compiles with
+    expect(await update('create', 'src/Kept.elm')).toBeUndefined()
+    expect(invalidated).toEqual([])
+  })
+
+  test('compiles what imports a module again once its file is taken away', async () => {
+    expect(await update('delete', 'src/Kept.elm')).toEqual([module])
+    expect(invalidated).toEqual([module])
+  })
+
+  test('leaves the file of a module itself to Vite when it is taken away', async () => {
+    expect(await update('delete', 'src/Main.elm')).toBeUndefined()
+  })
+})
+
 describe('load', () => {
   const compiled = `(function(scope){
 'use strict';

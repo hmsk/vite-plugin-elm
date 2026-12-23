@@ -75,13 +75,19 @@ const sourceDirectoriesOf = (elmJsonDirectory: string): string[] => {
   return directories.map((directory) => path.resolve(elmJsonDirectory, directory))
 }
 
-// Local Elm files the given module depends on, directly or indirectly. Imports of packages are skipped.
-export const findLocalDependencies = (target: string, elmJsonDirectory: string | undefined): string[] => {
-  if (!elmJsonDirectory) return []
+// Local Elm files the given module depends on, directly or indirectly, as `dependencies`. Imports of packages are
+// skipped. `absent` has where each module that isn't among the local ones would be found once it's made: of packages
+// too, as an import alone doesn't tell them from a local module that isn't there yet
+export const findLocalModules = (
+  target: string,
+  elmJsonDirectory: string | undefined,
+): { dependencies: string[]; absent: string[] } => {
+  if (!elmJsonDirectory) return { dependencies: [], absent: [] }
   const sourceDirectories = sourceDirectoriesOf(elmJsonDirectory)
 
   const main = path.resolve(target)
   const visited = new Set([main])
+  const absent = new Set<string>()
   const queue = [main]
   for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
     let source: string
@@ -92,15 +98,19 @@ export const findLocalDependencies = (target: string, elmJsonDirectory: string |
     }
     for (const moduleName of parseImports(source)) {
       const relativePath = `${moduleName.split('.').join(path.sep)}.elm`
-      const dependency = sourceDirectories
-        .map((directory) => path.join(directory, relativePath))
-        .find((candidate) => isFile(candidate))
-      if (dependency && !visited.has(dependency)) {
+      const candidates = sourceDirectories.map((directory) => path.join(directory, relativePath))
+      const dependency = candidates.find((candidate) => isFile(candidate))
+      if (!dependency) {
+        for (const candidate of candidates) absent.add(candidate)
+      } else if (!visited.has(dependency)) {
         visited.add(dependency)
         queue.push(dependency)
       }
     }
   }
   visited.delete(main)
-  return [...visited]
+  return { dependencies: [...visited], absent: [...absent] }
 }
+
+export const findLocalDependencies = (target: string, elmJsonDirectory: string | undefined): string[] =>
+  findLocalModules(target, elmJsonDirectory).dependencies

@@ -96,6 +96,35 @@ describe('Browser.document', () => {
       ])
     })
 
+    test('compiles again when the module that an import is of is made after it', async () => {
+      const { page } = example
+      await page.getByLabel('Clickable').click()
+      await example.amend('src/Hello.elm', [
+        ['import Message', 'import Made\nimport Message'],
+        ['text "This page works with Browser.document"', 'text Made.message'],
+      ])
+      const overlay = page.locator('vite-error-overlay .window')
+      await overlay.waitFor()
+      expect(await overlay.textContent()).toContain('MODULE NOT FOUND')
+
+      await example.create(
+        'src/Made.elm',
+        'module Made exposing (message)\n\n\nmessage : String\nmessage =\n    "From a module made later"\n',
+      )
+      await page.getByText('From a module made later').waitFor()
+      expect(await navigationType(page)).toBe('navigate')
+      await page.getByText("I'm clicked").waitFor()
+    })
+
+    test('compiles again when a module that it imports is taken away', async () => {
+      const { page } = example
+      await page.getByLabel('Clickable').click()
+      await example.remove('src/Message.elm')
+      const overlay = page.locator('vite-error-overlay .window')
+      await overlay.waitFor()
+      expect(await overlay.textContent()).toContain('MODULE NOT FOUND')
+    })
+
     test('compiles again when elm.json changes, like by `elm install`', async () => {
       const { page } = example
       await page.getByLabel('Clickable').click()

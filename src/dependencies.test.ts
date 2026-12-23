@@ -3,7 +3,7 @@ import { tmpdir } from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { findLocalDependencies, parseImports, parseModuleName } from './dependencies.js'
+import { findLocalDependencies, findLocalModules, parseImports, parseModuleName } from './dependencies.js'
 
 describe('parseModuleName', () => {
   it('reads the declared name', () => {
@@ -129,6 +129,19 @@ describe('findLocalDependencies', () => {
     const common = write('shared/Common.elm', 'module Common exposing (x)\nimport Page.Home\nx = 1\n')
 
     expect(findLocalDependencies(main, root).sort()).toEqual([home, parts, common].sort())
+  })
+
+  it('gives where the modules that are not there would be, in every source directory', () => {
+    write('elm.json', JSON.stringify({ type: 'application', 'source-directories': ['src', 'shared'] }))
+    const main = write('src/Main.elm', 'module Main exposing (main)\nimport Html\nimport Page.Home\nmain = 1\n')
+    const home = write('src/Page/Home.elm', 'module Page.Home exposing (view)\nimport Page.Later\nview = 1\n')
+    const inSourceDirectories = (file: string) => ['src', 'shared'].map((directory) => path.join(root, directory, file))
+
+    expect(findLocalModules(main, root)).toEqual({
+      dependencies: [home],
+      // Of a package as well, which an import alone doesn't tell from a local module yet to be made
+      absent: [...inSourceDirectories('Html.elm'), ...inSourceDirectories(path.join('Page', 'Later.elm'))],
+    })
   })
 
   it('uses src for a package', () => {
