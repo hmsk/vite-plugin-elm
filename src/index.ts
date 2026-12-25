@@ -13,9 +13,6 @@ import { parseOptions, type InputOptions, type ParsedOptions } from './pluginOpt
 import { updateReport } from './report.js'
 
 const trimDebugMessage = (code: string): string => code.replace(/(console\.warn\('Compiled in DEBUG mode)/, '// $1')
-// How many compilations in a row tell Vite of files that changed during them
-const tellsOfChangesInARow = 3
-
 // The path of a module as the page has it, like `import.meta.url` there, without the query
 const servedFile = (url: string | undefined) => (url ? decodeURIComponent(new URL(url, 'file://').pathname) : undefined)
 const viteProjectPath = (dependency: string) => `/${relative(process.cwd(), dependency)}`
@@ -63,8 +60,6 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
   const lastUpdates: Map<string, { content: string; modified: number | undefined }> = new Map()
   // The watcher of the dev server, to tell of changes that it left out
   let watcher: { emit: (event: 'change', file: string) => unknown } | undefined
-  // How many compilations of each module in a row had files changing during them
-  const toldOfChanges: Map<string, number> = new Map()
 
   return {
     name: 'vite-plugin-elm',
@@ -194,14 +189,10 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
         const changed = before
           ? [...(await modifications(sources))].filter(([file, time]) => before.get(file) !== time)
           : []
-        if (watcher && devServer) {
-          const toldInARow = changed.length > 0 ? (toldOfChanges.get(id) ?? 0) + 1 : 0
-          toldOfChanges.set(id, toldInARow)
-          // Not on and on for files that change with every compilation, which is left to the watcher as before
-          if (toldInARow <= tellsOfChangesInARow) {
-            for (const [file] of changed) watcher.emit('change', resolve(file))
-          }
-        }
+        // Every time, with no limit for files that keep changing: it ends with the changes, as nothing is told once a
+        // compilation has none. What writes a file with every compilation goes on by the watcher alone anyway, and a
+        // limit would leave out the last save of many in a row
+        for (const [file] of changed) watcher?.emit('change', resolve(file))
         let compiled: string
         if ('compiled' in result) {
           compiled = result.compiled

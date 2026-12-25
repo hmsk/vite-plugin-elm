@@ -189,18 +189,18 @@ _Platform_export({'Main':{'init':function() { return 'hello'; }}});}(this));`
     expect(sent).toEqual([])
   })
 
-  test('stops telling after 3 compilations in a row for files that keep changing, until one in peace', async () => {
+  test('tells every time for files that keep changing, the last of them as well, and nothing once they stop', async () => {
     const load = serve()
     const changing = async () => {
       touch()
       return compiled
     }
-    for (let i = 0; i < 5; i++) await load(changing)
-    expect(told).toHaveLength(3)
+    // As when saving on and on, where the watcher may leave the last save out
+    for (let i = 0; i < 10; i++) await load(changing)
+    expect(told).toHaveLength(10)
 
     await load()
-    await load(changing)
-    expect(told).toHaveLength(4)
+    expect(told).toHaveLength(10)
   })
 
   test('tells nothing in a build, or with no dev server', async () => {
