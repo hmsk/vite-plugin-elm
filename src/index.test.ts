@@ -79,6 +79,102 @@ describe('hotUpdate', () => {
   })
 })
 
+describe('hotUpdate for a file made or taken away', () => {
+  const compiled = `(function(scope){
+'use strict';
+function _Platform_export(exports) { scope['Elm'] = exports; }
+_Platform_export({'Main':{'init':function() { return 'hello'; }}});}(this));`
+
+  let project: string
+  // As Vite gives them: with forward slashes on Windows as well
+  const inProject = (file: string) => path.join(project, file).split(path.sep).join('/')
+  // The module of the main file, which is given back when it's to compile again
+  const module = { url: '/src/Main.elm' }
+  let invalidated: unknown[]
+  let elm: ReturnType<typeof plugin>
+  let environment: object
+  let update: (type: string, file: string) => Promise<unknown>
+
+  beforeEach(async () => {
+    // On the drive of the working directory, as for the tests of load
+    project = mkdtempSync(path.join(process.cwd(), 'node_modules', '.vite-plugin-elm-made-'))
+    mkdirSync(path.join(project, 'src'))
+    writeFileSync(path.join(project, 'elm.json'), '{ "source-directories": ["src"] }')
+    writeFileSync(path.join(project, 'src', 'Main.elm'), 'module Main exposing (main)\nimport Kept\nimport Made\n')
+    writeFileSync(path.join(project, 'src', 'Kept.elm'), 'module Kept exposing (kept)\n')
+    invalidated = []
+    environment = {
+      name: 'client',
+      mode: 'dev',
+      config: { command: 'build' },
+      hot: { send: () => {} },
+      moduleGraph: { getModuleById: () => module, invalidateModule: (node: unknown) => invalidated.push(node) },
+    }
+    elm = plugin({ compiler: { compile: async () => compiled } })
+    const load = elm.load as (this: unknown, id: string) => Promise<unknown>
+    await load.call({ environment, addWatchFile: () => {}, warn: () => {} }, inProject('src/Main.elm'))
+    const hotUpdate = elm.hotUpdate as (this: unknown, options: unknown) => Promise<unknown>
+    update = (type, file) =>
+      hotUpdate.call({ environment }, { type, file: inProject(file), modules: [], read: async () => 'content' })
+  })
+
+  afterEach(() => {
+    rmSync(project, { recursive: true, force: true })
+  })
+
+  test('compiles what imports a module again once its file is made', async () => {
+    expect(await update('create', 'src/Made.elm')).toEqual([module])
+    expect(invalidated).toEqual([module])
+  })
+
+  test('compiles it for a file made that is told of as changed first, and once', async () => {
+    writeFileSync(path.join(project, 'src', 'Made.elm'), 'module Made exposing (made)\n')
+    // As the watcher on Linux may tell of a file just made: changed, then made, both of the one write
+    expect(await update('update', 'src/Made.elm')).toEqual([module])
+    expect(await update('create', 'src/Made.elm')).toEqual([])
+    expect(invalidated).toEqual([module])
+  })
+
+  test('updates nothing for a file made that no import is of', async () => {
+    expect(await update('create', 'src/Other.elm')).toBeUndefined()
+    expect(invalidated).toEqual([])
+  })
+
+  test('compiles for a file told of as made that the module compiles with already, as one saved by replacing it', async () => {
+    expect(await update('create', 'src/Kept.elm')).toEqual([module])
+  })
+
+  test('compiles what imports a module again once its file is taken away', async () => {
+    expect(await update('delete', 'src/Kept.elm')).toEqual([module])
+    expect(invalidated).toEqual([module])
+  })
+
+  test('leaves the file of a module itself to Vite when it is taken away', async () => {
+    expect(await update('delete', 'src/Main.elm')).toBeUndefined()
+  })
+
+  test('takes a file for taken away when it is gone by the time its change is told, and updates once', async () => {
+    const hotUpdate = elm.hotUpdate as (this: unknown, options: unknown) => Promise<unknown>
+    const gone = () => Promise.reject(new Error('ENOENT: no such file or directory'))
+    const told = (type: string) =>
+      hotUpdate.call({ environment }, { type, file: inProject('src/Kept.elm'), modules: [], read: gone })
+
+    // As the watcher on Linux tells of a file taken away: changed, then gone
+    expect(await told('update')).toEqual([module])
+    expect(await told('delete')).toEqual([])
+    expect(invalidated).toEqual([module])
+
+    // And once it's back, as for one made
+    writeFileSync(path.join(project, 'src', 'Kept.elm'), 'module Kept exposing (kept)\n')
+    expect(await update('update', 'src/Kept.elm')).toEqual([module])
+  })
+
+  test('updates once for a file that is told of as taken away twice', async () => {
+    expect(await update('delete', 'src/Kept.elm')).toEqual([module])
+    expect(await update('delete', 'src/Kept.elm')).toEqual([])
+  })
+})
+
 describe('load', () => {
   const compiled = `(function(scope){
 'use strict';

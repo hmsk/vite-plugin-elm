@@ -115,7 +115,8 @@ export const useExample = ({ command, env }: Options) => {
   let browser: Browser
   let context: BrowserContext
   let page: Page
-  const originals = new Map<string, string>()
+  // What each file was before the test touched it, or null for one that the test made
+  const originals = new Map<string, string | null>()
   // Called on a message from Vite's dev server that it has handled a changed file
   let onFileHandled: (() => void) | undefined
   // Vite's watcher drops a change of a file that comes within 50 ms of the last one, so keep writes of a file apart
@@ -156,7 +157,7 @@ export const useExample = ({ command, env }: Options) => {
     )
     if (originals.size > 0) {
       for (const [file, content] of originals) {
-        await write(file, content)
+        await (content === null ? rm(file, { force: true }) : write(file, content))
       }
       originals.clear()
       // Otherwise the page of the next test may get the edited version, and then the update of putting it back
@@ -205,6 +206,18 @@ export const useExample = ({ command, env }: Options) => {
         amended = amended.replace(target, replacement)
       }
       await write(file, amended)
+    },
+    // Makes a file of the example copy, which is taken away after the test
+    create: async (path: string, content: string) => {
+      const file = join(dir, path)
+      if (!originals.has(file)) originals.set(file, null)
+      await write(file, content)
+    },
+    // Takes a file of the example copy away, which is put back after the test
+    remove: async (path: string) => {
+      const file = join(dir, path)
+      if (!originals.has(file)) originals.set(file, await readFile(file, 'utf8'))
+      await rm(file)
     },
   }
 }

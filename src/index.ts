@@ -4,7 +4,7 @@ import { fileURLToPath } from 'url'
 import { stripVTControlCharacters } from 'util'
 import { isFileLoadingAllowed, normalizePath, type EnvironmentModuleNode, type Plugin } from 'vite'
 import { compile, findClosestElmJson } from './compiler.js'
-import { findLocalDependencies, parseModuleName } from './dependencies.js'
+import { findLocalModules, parseModuleName } from './dependencies.js'
 import { ElmCompileError } from './elmMake.js'
 import { latestModification, modifications } from './files.js'
 import { injectHMR } from './hmrInjector.js'
@@ -54,10 +54,13 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
   // Checked here to fail early, and decided again once Vite tells the command
   let options: ParsedOptions = parseOptions(userOptions, false)
   const compilableFiles: Map<string, Set<string>> = new Map()
+  // Where the modules that each compilable file imports and aren't there would be, to compile again once one is made
+  const absentFiles: Map<string, Set<string>> = new Map()
   // Importer of each `?with=` import, which accompanying paths are relative to
   const importersOfCombined: Map<string, string> = new Map()
-  // What each file was at its last update, by environment, as each of them is told of an update
-  const lastUpdates: Map<string, { content: string; modified: number | undefined }> = new Map()
+  // What each file was at its last update, or null for one that was gone, by environment, as each of them is told of
+  // an update
+  const lastUpdates: Map<string, { content: string; modified: number | undefined } | null> = new Map()
   // The watcher of the dev server, to tell of changes that it left out
   let watcher: { emit: (event: 'change', file: string) => unknown } | undefined
 
@@ -84,25 +87,39 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       return resolved
     },
     async hotUpdate({ type, file, modules, read }) {
-      if (type !== 'update') return
       const { valid } = parseImportId(file)
       // Changing elm.json, e.g. by `elm install`, changes what Elm files compile to
       if (!valid && basename(file) !== 'elm.json') return
-      // A file written in place is empty for a moment, and the watcher may report only that. Vite's `read` waits for
-      // the content, so compiling doesn't read an empty file and miss the write that follows.
-      const content = await read()
-      const modified = await latestModification([file])
+
+      // What the file is now. A file written in place is empty for a moment, and the watcher may report only that.
+      // Vite's `read` waits for the content, so compiling doesn't read an empty file and miss the write that follows.
+      // Null for a file that isn't there: one taken away, which the watcher may tell of as changed first
+      const now =
+        type === 'delete'
+          ? null
+          : await Promise.resolve()
+              .then(read)
+              .then(
+                async (content) => ({ content, modified: await latestModification([file]) }),
+                () => null,
+              )
 
       // On macOS, the watcher now and then reports one write twice, about 100 ms apart. The update of the first report
-      // has it already, so don't compile and swap again
+      // has it already, so don't compile and swap again. The same goes for a file that is gone
       const updateKey = `${this.environment.name}:${file}`
-      const lastUpdate = lastUpdates.get(updateKey)
-      if (lastUpdate && lastUpdate.content === content && lastUpdate.modified === modified) return []
-      lastUpdates.set(updateKey, { content, modified })
+      const last = lastUpdates.get(updateKey)
+      if (now === null ? last === null : last && last.content === now.content && last.modified === now.modified) {
+        return []
+      }
+      lastUpdates.set(updateKey, now)
 
+      // A file that is there now also matters to what imports a module that wasn't there, which fails to compile
+      // until then. However it's told of: the watcher may tell of a file just made as changed as well, and that first.
+      // One that is taken away matters as a changed one does, to what compiles with it
+      const changed = normalize(file)
       const modulesToCompile: EnvironmentModuleNode[] = []
       compilableFiles.forEach((dependencies, compilableFile) => {
-        if (dependencies.has(normalize(file))) {
+        if (dependencies.has(changed) || (now && absentFiles.get(compilableFile)?.has(changed))) {
           const module = this.environment.moduleGraph.getModuleById(compilableFile)
           if (module) modulesToCompile.push(module)
         }
@@ -120,7 +137,8 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
         })
         return modulesToCompile
       } else {
-        return modules
+        // The file of a module itself, which is Vite's to update. Making or taking away another one updates nothing
+        return type === 'update' && now ? modules : undefined
       }
     },
     async load(id) {
@@ -156,8 +174,10 @@ export const plugin = (userOptions: InputOptions = {}): Plugin => {
       const elmJsons = [
         ...new Set(elmJsonDirs.flatMap((elmJsonDir) => (elmJsonDir ? [join(elmJsonDir, 'elm.json')] : []))),
       ]
-      const dependencies = [...new Set(targets.flatMap((target, i) => findLocalDependencies(target, elmJsonDirs[i])))]
+      const localModules = targets.map((target, i) => findLocalModules(target, elmJsonDirs[i]))
+      const dependencies = [...new Set(localModules.flatMap((found) => found.dependencies))]
       compilableFiles.set(id, new Set([...accompanies, ...dependencies, ...elmJsons]))
+      absentFiles.set(id, new Set(localModules.flatMap((found) => found.absent)))
 
       // The directory `elm make` runs in
       const [elmJsonDir] = elmJsonDirs
