@@ -10,7 +10,8 @@
     "outDir": "dist",
     "module": "Node16",
     "lib": ["ES2022", "DOM"],
-    "sourceMap": true
+    "sourceMap": true,
+    "inlineSources": true
   },
   "include": ["./src"]
 }
