@@ -70,8 +70,8 @@
   },
   "devDependencies": {
     "@types/node": "22.20.8",
-    "oxfmt": "0.83.0",
-    "oxlint": "1.98.0",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
     "playwright": "1.66.1",
     "typescript": "6.0.3",
     "vite": "8.4.4",
